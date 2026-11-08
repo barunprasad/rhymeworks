@@ -102,7 +102,7 @@ class Shot:
             if "rays" in self.fx:
                 ang = np.arctan2(yy - cy, xx - cx)
                 core += (0.5 + 0.5 * np.cos(ang * 5 + sec * 0.1)) ** 2 * np.exp(-dist / (W * 0.45)) * 0.14   # wide, faint beams
-            small = (np.clip(core, 0, 1.2) * 255).astype(np.uint8)
+            small = (np.clip(core, 0, 1.0) * 255).astype(np.uint8)   # cap first: 1.2 * 255 wrapped round to a dark hole
             lay = np.asarray(Image.fromarray(small).filter(ImageFilter.GaussianBlur(6)).resize((W, H), Image.BICUBIC), dtype=np.float32)[..., None]
             g += lay * np.array([1.0, 0.82, 0.55], np.float32)
             # ghost discs along the flare axis
