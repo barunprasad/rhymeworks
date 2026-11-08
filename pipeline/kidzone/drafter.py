@@ -27,13 +27,19 @@ Write for each shot:
   (pan, track, push in, crane). Never only "swaying in place".
 - feel: the emotion the line carries, as a short phrase the audience must SEE on faces and bodies (e.g. "quiet devotion, eyes
   shining with love", "joyful wonder", "trusting surrender, a calm smile", "playful delight"). Every shot with characters has one.
-- sing: true only when a character sings this line to camera (close/medium shot, one character, mouth visible). Use it sparingly,
-  for a few key lines (at most 1 in 5 shots); everywhere else the characters do NOT sing: they act out the meaning and show the
-  feeling (devotional songs: mostly feelings, folded hands, offering flowers, gazing at the deity, not mouthing the words).
+{sing_rule}
 - end: "same" when characters are seated or must stay put (pins the last frame to the first), otherwise "".
 Hard rules: keep vehicles in the mid-distance, never driving straight at the camera; never write "bouncing", "dancing" or "springing"
 for vehicles; seated characters sit on seats that face the camera; no text, letters or signs in images; no extra people.
 Hindi lyrics: understand the meaning and stage it, but write the prompts in English. Devotional songs: gentle, joyful, respectful."""
+
+# Lip-sync is off unless the episode asks for it ([episode] lipsync = true): animated characters read better, and animate more
+# smoothly, when they act out the feeling than when they mouth the words. A single shot can still be switched on by hand.
+SING_ON = """- sing: true only when a character sings this line to camera (close/medium shot, one character, mouth visible). Use it sparingly,
+  for a few key lines (at most 1 in 5 shots); everywhere else the characters do NOT sing: they act out the meaning and show the
+  feeling (devotional songs: mostly feelings, folded hands, offering flowers, gazing at the deity, not mouthing the words)."""
+SING_OFF = """- sing: always false. Nobody mouths the words: characters act out the meaning and show the feeling with faces, laughter
+  and gestures (devotional songs: folded hands, offering flowers, gazing at the deity)."""
 
 SCHEMA = {
     "type": "object",
@@ -94,7 +100,8 @@ def draft(spec: Path, redraft_all: bool = False, chat=chat_json) -> list[str]:
             f"[vars] you may use as tokens too: {', '.join('{' + v + '}' for v in data['vars']) or 'none'}\n\n"
             f"LYRIC LINES:\n{lines}\n\nReturn shots for these ids only: {', '.join(s['id'] for s in todo)}.")
     log("draft", f"asking the writer model for {len(todo)} shots …")
-    out = chat(RULES, user, SCHEMA, temperature=0.6)
+    lipsync = bool(ep.get("lipsync"))
+    out = chat(RULES.replace("{sing_rule}", SING_ON if lipsync else SING_OFF), user, SCHEMA, temperature=0.6)
     reg = pixar._registry()
     things = {**reg.get("cast", {}), **reg.get("props", {})}
     by_id = {s["id"]: s for s in out.get("shots", [])}
@@ -108,7 +115,7 @@ def draft(spec: Path, redraft_all: bool = False, chat=chat_json) -> list[str]:
         if not d:
             log("draft", f"{s['id']}: no draft returned, left empty")
             continue
-        fields = {"key": clean_key(d["key"]), "motion": clean_motion(d["motion"]), "sing": bool(d.get("sing")),
+        fields = {"key": clean_key(d["key"]), "motion": clean_motion(d["motion"]), "sing": lipsync and bool(d.get("sing")),
                   "feel": (d.get("feel") or "").strip() or None,
                   "end": "same" if d.get("end") == "same" else None,
                   "scene": d["scene"] if d.get("scene") in reg["scenes"] else s["scene"]}

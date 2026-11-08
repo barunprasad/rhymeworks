@@ -153,6 +153,8 @@ def _clean_fields(fields: dict) -> dict:
             v = int(v)
         if k == "sing":
             v = True if v else None   # only written when true
+        if k == "scene" and not v:
+            v = None                  # no scene: the picture is drawn from the prompt (and character references) alone
         out[k] = v
     return out
 

@@ -9,7 +9,7 @@ export const FEELINGS = ["quiet devotion, eyes shining with love", "joyful wonde
   "longing, hopeful eyes", "peaceful calm", "excited celebration", "gentle tenderness"];
 
 interface Draft { lyric: string; scene: string; key: string; motion: string; feel: string; sing: boolean; end: ShotRow["end"]; lines: number }
-const toDraft = (s: ShotRow): Draft => ({ lyric: s.lyric ?? "", scene: s.scene, key: s.key ?? "", motion: s.motion ?? "", feel: s.feel ?? "", sing: s.sing, end: s.end, lines: s.lines ?? 1 });
+const toDraft = (s: ShotRow): Draft => ({ lyric: s.lyric ?? "", scene: s.scene ?? "", key: s.key ?? "", motion: s.motion ?? "", feel: s.feel ?? "", sing: s.sing, end: s.end, lines: s.lines ?? 1 });
 const same = (a: Draft, b: Draft) => JSON.stringify(a) === JSON.stringify(b);
 
 /** Shot list editor (mock-up P5): one card per lyric line; tap to edit who is where (keyframe) and what happens (motion). */
@@ -154,6 +154,7 @@ function ShotEditor({ s, list, index, draft, dirty, stale, slug, onDraft, onSave
     const fields: ShotFields = {};
     (Object.keys(draft) as (keyof Draft)[]).forEach((k) => { if (JSON.stringify(draft[k]) !== JSON.stringify(before[k])) (fields as Record<string, unknown>)[k] = draft[k]; });
     if ("lines" in fields && fields.lines === 1) fields.lines = null;   // 1 line is the default: don't write it
+    if ("scene" in fields && !fields.scene) fields.scene = null;        // no scene: drawn from the prompt alone
     await api.saveShot(slug, s.id, fields);
     onDraft(null);
     onSaved(["key", "feel", "scene", "sing", "end"].some((k) => k in fields));
@@ -178,6 +179,14 @@ function ShotEditor({ s, list, index, draft, dirty, stale, slug, onDraft, onSave
       <div className="col" style={{ gap: 6 }}>
         <span className="label" id={`scene-${s.id}`}>SCENE</span>
         <div className="scroller" role="radiogroup" aria-labelledby={`scene-${s.id}`} style={{ gap: 8, margin: "0 -12px", padding: "0 12px 2px" }}>
+          {list.episode.kind === "stills" && (
+            <button role="radio" aria-checked={!draft.scene} onClick={() => set({ scene: "" })}
+              style={{ flex: "none", width: 112, padding: 0, borderRadius: 10, overflow: "hidden", cursor: "pointer", background: "var(--panel-2)",
+                border: !draft.scene ? "2px solid var(--go)" : "1px solid var(--line)", color: "var(--text-2)", textAlign: "left" }}>
+              <span style={{ display: "grid", placeItems: "center", width: "100%", aspectRatio: "16/9", fontSize: 12, padding: "0 8px", textAlign: "center" }}>Described in the prompt</span>
+              <span style={{ display: "block", padding: "4px 8px", fontSize: 12 }}>no scene</span>
+            </button>
+          )}
           {list.scenes.map((sc) => (
             <button key={sc.id} role="radio" aria-checked={draft.scene === sc.id} onClick={() => set({ scene: sc.id })}
               ref={draft.scene === sc.id ? (el) => { if (el && !scrolled.current) { scrolled.current = true; el.scrollIntoView({ block: "nearest", inline: "center" }); } } : undefined}
@@ -228,7 +237,7 @@ function ShotEditor({ s, list, index, draft, dirty, stale, slug, onDraft, onSave
       </div>
 
       <div className="col" style={{ gap: 2 }}>
-        <Toggle on={draft.sing} onChange={(v) => set({ sing: v })} title="Lip-sync" detail="One character sings this line to camera (uses the song's vocal). Keep it for a few key lines." />
+        <Toggle on={draft.sing} onChange={(v) => set({ sing: v })} title="Lip-sync" detail="Off by default. Turn on for a rare line one character sings to camera (uses the song's vocal)." />
         {typeof draft.end === "object" && draft.end
           ? <div className="faint small" style={{ padding: "10px 0" }}>Has its own end keyframe (seed {draft.end.seed}); edit it in episode.toml.</div>
           : <Toggle on={draft.end === "same"} onChange={(v) => set({ end: v ? "same" : null })} title="Hold the pose" detail="Start and end on the same frame. Use it for seated characters." />}

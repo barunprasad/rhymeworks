@@ -19,7 +19,8 @@ from .stages.song import API, AceServer, _post
 
 
 def repaint(src: Path, out_prefix: Path, start: float, end: float, caption: str, takes: int = 3,
-            lyrics: str = "", model: str = "acestep-v15-turbo") -> list[Path]:
+            lyrics: str = "", model: str = "acestep-v15-turbo", lang: str = "hi") -> list[Path]:
+    """end may lie past the end of src: ACE then continues the song (outpainting) in the same voice and groove."""
     with AceServer():
         _post("/v1/init", {"model": model}, timeout=600)
         t0 = time.time()
@@ -27,7 +28,7 @@ def repaint(src: Path, out_prefix: Path, start: float, end: float, caption: str,
         shutil.copy(src, tmp_src)
         task = _post("/release_task", {
             "task_type": "repaint", "src_audio_path": str(tmp_src), "repainting_start": start, "repainting_end": end,
-            "chunk_mask_mode": "explicit", "prompt": caption, "lyrics": lyrics, "vocal_language": "hi",
+            "chunk_mask_mode": "explicit", "prompt": caption, "lyrics": lyrics, "vocal_language": lang,
             "batch_size": takes, "audio_format": "wav", "thinking": False,
         })
         while True:

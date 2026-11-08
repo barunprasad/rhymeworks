@@ -7,7 +7,7 @@ import { ALL, useProject } from "../components/Project";
 
 // 8 workflow steps: idea, lyrics, song, shot list, keyframes, clips, assemble, upload
 export const stageStep: Record<string, number> = { song: 2, "shot list": 3, keys: 4, clips: 5, package: 6, published: 8 };
-const stageLabel: Record<string, string> = { song: "Song", "shot list": "Shot list", keys: "Keyframes", clips: "Clips", package: "Upload pack", published: "Published" };
+const stageLabel: Record<string, string> = { song: "Song", "shot list": "Shot list", keys: "Keyframes", clips: "Clips", assemble: "Assemble", package: "Upload pack", published: "Published" };
 const LANG: Record<string, string> = { en: "English", hi: "हिंदी" };
 
 const waitingFor = (e: EpisodeSummary) => [

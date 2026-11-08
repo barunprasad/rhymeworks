@@ -101,18 +101,35 @@ def test_new_episode_from_another_reuses_style_shots_and_keyframes(tmp_path):
 def test_drafter_fills_empty_shots_and_strips_invented_tokens(tmp_path):
     spec = sl.new_episode(tmp_path / "t", "Test", "en", ["one", "two"], 4.8, "gaana-gaadi", "meadow")
 
+    seen = []
+
     def fake_chat(system, user, schema, temperature=0.6):
         assert "{gopu}" in user and "s00: one" in user
+        seen.append(system)
         return {"shots": [
             {"id": "s00", "scene": "pond", "key": "{Gopu} waves. Alone in the frame.", "motion": "The boy walks along the pond", "sing": True, "end": ""},
             {"id": "s01", "scene": "moon", "key": "{Gopu} meets {kela_banana}", "motion": "{Gopu} walks to the {bus}. {keep:bus}", "sing": False, "end": "same"},
         ]}
     assert drafter.draft(spec, chat=fake_chat) == ["s00", "s01"]
     s0, s1 = sl.read(spec)["shots"]
-    assert s0["scene"] == "pond" and s0["sing"] is True
+    assert s0["scene"] == "pond" and s0["sing"] is False      # lip-sync is off unless the episode asks for it
+    assert "always false" in seen[0]
     assert s1["scene"] == "meadow" and s1["key"] == "{Gopu} meets kela banana" and s1["end"] == "same"
     assert s1["motion"].startswith("The boy in the orange kurta walks to the painted") and s1["motion"].endswith("{keep:bus}")
     assert drafter.draft(spec, chat=fake_chat) == []   # nothing left to draft
+
+
+def test_drafter_lipsync_only_when_the_episode_turns_it_on(tmp_path):
+    from kidzone.studio.specedit import set_table_field
+    spec = sl.new_episode(tmp_path / "t", "Test", "en", ["one"], 4.8, "gaana-gaadi", "meadow")
+    set_table_field(spec, "episode", "lipsync", True)
+    seen = []
+
+    def fake_chat(system, user, schema, temperature=0.6):
+        seen.append(system)
+        return {"shots": [{"id": "s00", "scene": "pond", "key": "{Gopu} sings. Alone in the frame.", "motion": "The boy sings", "sing": True, "end": ""}]}
+    drafter.draft(spec, chat=fake_chat)
+    assert sl.read(spec)["shots"][0]["sing"] is True and "sparingly" in seen[0]
 
 
 def test_table_field_edits_keep_layout(spec):

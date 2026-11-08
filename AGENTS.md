@@ -80,6 +80,11 @@ at review gates; everything else is automated.
   episode API offers an end point when the film runs > 3 s past the sound, or > 8 s of music follow the last sung line.
   `POST /api/episodes/{slug}/ending` sets `[song] seconds` (assembly then fades the music), moves shots that would start
   after it to `removed_shots.toml`, and queues assemble.
+- **Stills episodes** (`[episode] kind = "stills"`): the keyframes are the film. Keys are drawn at the `[render]` size
+  (clip episodes always draw 1280×720), a shot may have no `scene` (plain FLUX.2 when it has no images either), `seconds`
+  gives a free shot length, and `assemble` writes `film.json` from each shot's `move` / `fx` / `gentle` / `warm` / `title`
+  and runs `pipeline/tools/stills_film.py` (Pillow + numpy frames piped to ffmpeg, no GPU). The clips phase is refused
+  and the studio hides the Clips step ("Pictures" → "Assemble"). Deity shots: `gentle = true`, relaxed eyes in the prompt.
 - **New episode from another** (`shotlist.new_episode(source=, copy_shots=)`): copies `[style]`, `[vars]` and the song
   voice/key; with copy_shots every source shot comes along as it is (lines, prompts, scene, seeds, end) with its
   keyframes (same prompt + seed = same picture), each distinct lyric line replaced by the new line in the same position.
@@ -131,7 +136,8 @@ at review gates; everything else is automated.
   (they fly). A start + end keyframe pair of the same scene keeps LTX on the rails.
 - Seats face the camera with a ceiling grab rail, or kids perch on seat backs.
 - Feelings over mouths: shots carry `feel = "…"` (added to key and motion prompts; on non-lip-sync shots the engine
-  also says nobody sings or talks, `pixar.NO_SINGING`). Keep `sing = true` for a few key lines.
+  also says nobody sings or talks, `pixar.NO_SINGING`). Lip-sync is off by default: the drafter only proposes `sing = true`
+  when the episode sets `[episode] lipsync = true`; a single shot can be switched on in the shot editor.
 - Lip-sync: a2v with the Spleeter-isolated vocal, audio start = shot start − 0.167 s.
 - FLUX misspells text: **always set lettering with the font**. Pillow (no raqm) and ImageMagick (no harfbuzz) mangle
   Devanagari (हिंदी → हदिी): render Hindi with `text.swift` (CoreText).

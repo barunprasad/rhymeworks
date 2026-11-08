@@ -12,7 +12,7 @@
 # {Gopu} capitalises. {id|custom words} keeps the
 # image but uses your words. {name} = a [vars] entry. In motion prompts, {keep:bus} = "the bus keeps its exact shape…".
 # Rules: one shot = one lyric line; only name the characters that are in the shot; keep vehicles mid-distance;
-# seated kids → end = "same"; sing = true for lip-sync shots (needs [song] vocals).
+# seated kids → end = "same"; lip-sync is off by default: sing = true on a shot turns it on (needs [song] vocals).
 
 [episode]
 title = "Song Title"
@@ -49,9 +49,9 @@ end = { seed = 1001, key = "Same meadow: {Gopu} and {minu} have reached the big 
 id = "s01"
 seed = 101
 scene = "meadow"
-sing = true
-key = "Medium close-up: {minu} stands in the meadow singing joyfully with her mouth open. Alone in the frame."
-motion = "A cute Indian girl sings a happy nursery rhyme, her lips clearly singing the words in sync, swaying to the beat"
+feel = "pure joy"
+key = "Medium close-up: {minu} stands in the meadow laughing joyfully with her arms open. Alone in the frame."
+motion = "A cute Indian girl laughs and twirls happily in the meadow, her braids swinging, then waves at the camera"
 # end = "same"                       # pin pose (start = end key)
 # end = { seed = 102, key = "…" }    # or a separate end keyframe (<id>_b.png)
 # lines = 2                          # shot spans 2 lyric lines

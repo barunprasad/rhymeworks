@@ -68,7 +68,7 @@ One **episode** = one song video, usually 1–3 minutes long:
 | Song | 4 sung takes of your lyrics in the voice style you pick, scored for how clearly the words come through; the one you pick is mastered to −14 LUFS | ACE-Step 1.5 + Whisper / Parakeet + Spleeter |
 | Shot list | One shot per lyric line (who, where, what happens, what they feel), drafted by a local writer model and fully editable | Gemma 4 (Ollama), optional |
 | Keyframes | A Pixar-style 3D picture per shot, built from *your* characters and places so they look the same in every shot | FLUX.2 klein 4B |
-| Moving clips | Each keyframe animated for the length of its line (about 4–8 s), with lip-sync on the shots you mark as singing | LTX-2.3 |
+| Moving clips | Each keyframe animated for the length of its line (about 4–8 s), with optional lip-sync on shots you switch it on for | LTX-2.3 |
 | Film | Clips cut exactly to the song and upscaled to 1920×1080; optionally a second file that opens with your channel intro | ffmpeg |
 | Upload pack | Thumbnails with real lettering (Latin and Devanagari), title, description with chapters and lyrics, tags, a YouTube checklist | Gemma 4, CoreText, Pillow |
 
@@ -368,19 +368,24 @@ end = { seed = 1001, key = "Same meadow: {asha} has reached the RIGHT side of th
 | Field | Where | Meaning |
 |---|---|---|
 | `title`, `lang`, `output` | `[episode]` | Name, language (`en` / `hi`), file name of the assembled film |
+| `kind` | `[episode]` | `"stills"` = a stills film: the keyframes are the film (drawn at the `[render]` size, each one brought to life with a slow camera move, light effects and dissolves by `pipeline/tools/stills_film.py`); no clips stage, no GPU for assembly. Default: moving clips |
+| `lipsync` | `[episode]` | `true` lets the shot writer pick a few lip-sync lines; off by default (characters act out the feeling instead) |
 | `project`, `playlist`, `status` | `[episode]` | Channel id, YouTube playlist, `"published"` once it is out (counts as approved) |
 | `width`, `height`, `fps`, `seed` | `[render]` | Defaults 1280×720 at 24 fps, seed 7 |
 | `audio`, `vocals`, `line_seconds`, `seconds`, `lipsync_lead` | `[song]` | The mastered song, isolated vocal, seconds per lyric line, total length (default: the song's; shorter ends the film early with the music fading out), lip-sync offset (0.167 s) |
 | `keyframe`, `clip`, `no_people` | `[style]` | Override the default style text |
 | any name | `[vars]` | Reusable text: `{sit}` in a prompt becomes its value |
 | `id`, `seed` | `[[shot]]` | Shot id (`s00`, `s01` …) and keyframe seed |
-| `scene` | `[[shot]]` | A key of `[scenes]` in the registry |
+| `scene` | `[[shot]]` | A key of `[scenes]` in the registry; may be left out (the prompt and character pictures set the place) |
 | `key` | `[[shot]]` | What the keyframe shows (use tokens for your characters) |
 | `motion` | `[[shot]]` | What moves during the clip, in plain words (no character tokens; `{keep:prop}` and `[vars]` work) |
 | `feel` | `[[shot]]` | The feeling that must read on faces; on non-singing shots it also says nobody sings or talks |
-| `sing` | `[[shot]]` | `true` = lip-sync to the vocal for this shot |
+| `sing` | `[[shot]]` | `true` = lip-sync to the vocal for this shot (off by default; the Lip-sync switch in the shot editor) |
 | `end` | `[[shot]]` | `{ seed, key }` = a separate end keyframe (best for travel); `"same"` = end on the start frame (seated shots only) |
 | `lines`, `frames`, `clip_seed` | `[[shot]]` | Shot spans N lyric lines; exact frame count (8k+1); seed of the moving clip (a clip redo changes it) |
+| `seconds` | `[[shot]]` | A free shot length in seconds instead of `lines` |
+| `move`, `fx`, `gentle`, `warm`, `title` | `[[shot]]` | Stills films: camera `push` / `pull` / `left` / `right` / `rise` / `fall` / `still`; light `["dust", "sparks", "petals", "bokeh", "flare", "rays", "leak"]`; `gentle = true` halves the movement and calms the light (deity and prayer shots); warm light leak 0–1; a lettered PNG faded in over the shot |
+| `xfade` | `[stills]` | Dissolve between pictures in seconds (default 1.0) |
 
 ## Writing good shots
 
@@ -396,8 +401,8 @@ These come from making real episodes; the engine's defaults already follow them,
   redo those.
 - **Never give anyone more jobs than hands.** "Carries a box in both arms and waves" grows a third hand. Let them nod
   or smile instead.
-- **Show feelings, not mouths.** Use `feel` on every shot and `sing = true` on a few key lines only; a whole cast
-  mouthing every word looks odd.
+- **Show feelings, not mouths.** Lip-sync is off by default: use `feel` on every shot and switch `sing = true` on only for
+  a rare line sung to camera; characters acting out the feeling look better and animate more smoothly.
 - **Vehicles stay in the middle distance** and never "bounce" or "dance" (they take off). Seats face the camera.
 - **Lettering is never drawn by the picture model**: thumbnails and titles are set with a real font afterwards, which
   also renders Devanagari correctly.

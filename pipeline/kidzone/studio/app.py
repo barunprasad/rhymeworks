@@ -225,12 +225,13 @@ def _summary(d: Path) -> dict:
     out = d / spec["episode"]["output"]
     published = spec["episode"].get("status") == "published"
     song = d / spec.get("song", {}).get("audio", "song/master.wav")
-    empty = sum(1 for s in shots if not s.get("key", "").strip() or not s.get("motion", "").strip())
-    stage = ("published" if published else "package" if out.exists() else "clips" if keys == len(shots) and shots
+    stills = spec["episode"].get("kind") == "stills"   # the pictures are the film: no clips stage, no motion prompts
+    empty = sum(1 for s in shots if not s.get("key", "").strip() or not (stills or s.get("motion", "").strip()))
+    stage = ("published" if published else "package" if out.exists() else ("assemble" if stills else "clips") if keys == len(shots) and shots
              else "song" if not song.exists() else "shot list" if empty or not shots else "keys")
     if published:   # finished before/outside the studio: nothing waits for review
         keys_to_review = clips_to_review = 0
-    return {"slug": d.name, "title": spec["episode"]["title"], "lang": spec["episode"].get("lang"),
+    return {"slug": d.name, "title": spec["episode"]["title"], "lang": spec["episode"].get("lang"), "kind": "stills" if stills else "clips",
             "project": spec["episode"].get("project") or paths.default_project(), "shots": len(shots), "keys": keys, "clips": clips,
             "keys_to_review": keys_to_review, "clips_to_review": clips_to_review, "empty_shots": empty, "has_song": song.exists(),
             "stage": stage, "output": file_url(out), "film": file_url(_film(d, out)), "contact": file_url(d / "keys" / "contact.jpg"),
@@ -935,7 +936,9 @@ class RunReq(BaseModel):
 def run(slug: str, req: RunReq):
     if req.phase not in KINDS or req.phase in ("options", "director"):
         raise HTTPException(400, f"phase must be one of {KINDS} (options/director have their own endpoints)")
-    _spec(slug)
+    spec = _spec(slug)
+    if req.phase == "clips" and tomllib.loads(spec.read_text())["episode"].get("kind") == "stills":
+        raise HTTPException(400, "a stills episode has no clips: assemble builds the film from the pictures")
     if req.phase == "master" and not req.take:
         raise HTTPException(400, "pick a take to master")
     if req.phase == "import":

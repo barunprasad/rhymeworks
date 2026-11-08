@@ -21,7 +21,8 @@ export function ReviewPage({ slug, stage }: { slug: string; stage: "keys" | "cli
   const decided = made.filter((s) => ["approved", "redo"].includes(out(s).status)).length;
   const allApproved = d.shots.length > 0 && d.shots.every((s) => out(s).status === "approved");
   const sel = d.shots.find((s) => s.id === selId) ?? made.find((s) => out(s).status === "to_review") ?? made[0];
-  const what = stage === "keys" ? "keyframes" : "clips";
+  const stills = d.kind === "stills";
+  const what = stage === "keys" ? (stills ? "pictures" : "keyframes") : "clips";
   const flagged = made.filter((s) => out(s).check?.state === "flag" && out(s).status === "to_review");   // decided ones keep their pill only
 
   const decide = async (s: Shot, decision: Decision, withNote = "") => {
@@ -52,7 +53,7 @@ export function ReviewPage({ slug, stage }: { slug: string; stage: "keys" | "cli
     try { await api.check(slug, stage, [sel.id]); ep.reload(); } catch (e) { setErr((e as Error).message); }
   };
   const next = async () => {
-    try { await api.run(slug, stage === "keys" ? "clips" : "assemble"); go("episodes", slug); } catch (e) { setErr((e as Error).message); }
+    try { await api.run(slug, stage === "keys" && !stills ? "clips" : "assemble"); go("episodes", slug); } catch (e) { setErr((e as Error).message); }
   };
   const step = (dir: 1 | -1) => {
     if (!sel || !made.length) return;
@@ -62,7 +63,7 @@ export function ReviewPage({ slug, stage }: { slug: string; stage: "keys" | "cli
 
   const continueBtn = (
     <button className={`btn ${allApproved ? "btn-go" : ""}`} disabled={!allApproved} onClick={next}>
-      {allApproved ? (stage === "keys" ? "Render clips →" : "Assemble episode →") : "Approve all to continue"}
+      {allApproved ? (stage === "keys" && !stills ? "Render clips →" : stills ? "Build the film →" : "Assemble episode →") : "Approve all to continue"}
     </button>
   );
   const approveRestBtn = <button className="btn" onClick={approveRest} disabled={!made.some((s) => out(s).status === "to_review")}>Approve all remaining</button>;

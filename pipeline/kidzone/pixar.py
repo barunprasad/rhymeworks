@@ -54,6 +54,8 @@ class Key:
     prompt: str          # final prompt sent to FLUX
     images: list[Path]
     cast: list[str] = field(default_factory=list)   # registry ids, in image order (after the scene)
+    width: int = 1280    # keyframes for clips are 1280×720; a stills episode draws them at its own [render] size
+    height: int = 720
 
 
 NO_SINGING = ("Nobody sings or talks: mouths stay closed or softly smiling (laughing is fine), "
@@ -72,6 +74,7 @@ class Shot:
     end_key: Key | None = None   # guide key for the last frame ("same" = key itself)
     end_same: bool = False
     clip_seed: int | None = None  # per-shot LTX seed (set by a studio redo); default = [render] seed
+    look: dict = field(default_factory=dict)   # stills episodes: move / fx / gentle / warm / title for stills_film.py
 
 
 @dataclass
@@ -86,6 +89,11 @@ class Episode:
     vocals: Path | None
     lead: float
     shots: list[Shot] = field(default_factory=list)
+
+    @property
+    def stills(self) -> bool:
+        """A stills episode ([episode] kind = "stills"): the pictures are the film (slow camera moves and light, no video model)."""
+        return self.spec["episode"].get("kind") == "stills"
 
     @property
     def keys_dir(self) -> Path:
@@ -126,8 +134,10 @@ def load(spec_path: str | Path) -> Episode:
     song_len = s.get("seconds") or (_probe_seconds(ep.song) if ep.song.exists()
                                     else sum(sh.get("lines", 1) for sh in spec["shot"]) * line)  # song not made yet: plan on the grid
 
-    def build_key(name: str, seed: int, scene: str, text: str) -> Key:
-        images = [ASSETS / reg["scenes"][scene]]
+    key_size = (ep.width, ep.height) if ep.stills else (1280, 720)
+
+    def build_key(name: str, seed: int, scene: str | None, text: str) -> Key:
+        images = [ASSETS / reg["scenes"][scene]] if scene else []   # no scene (stills episodes): the prompt sets the place
         present: list[str] = []
 
         def sub(m: re.Match) -> str:
@@ -142,7 +152,7 @@ def load(spec_path: str | Path) -> Episode:
                 present.append(tid)
                 images.append(ASSETS / cast[tid]["file"])
             words = custom or cast[tid]["ref"]
-            return f"{words[0].upper() + words[1:] if cap else words} ({ORD[present.index(tid) + 1]} image)"
+            return f"{words[0].upper() + words[1:] if cap else words} ({ORD[present.index(tid) + (1 if scene else 0)]} image)"
 
         body = TOKEN.sub(sub, text)
         sty = key_style
@@ -154,7 +164,9 @@ def load(spec_path: str | Path) -> Episode:
             sty += " " + st.get("no_people", NO_PEOPLE)
         elif len(people) == 1 and cast[people[0]].get("alone"):
             sty += " " + cast[people[0]]["alone"]
-        return Key(name, seed, scene, f"Use the first image as the scene and keep it unchanged. {body} {sty}", images, present)
+        lead = ("Use the first image as the scene and keep it unchanged. " if scene
+                else "Each reference image shows one character; draw the whole picture new around them. " if present else "")
+        return Key(name, seed, scene or "", f"{lead}{body} {sty}", images, present, *key_size)
 
     def clip_text(text: str) -> str:
         def sub(m: re.Match) -> str:
@@ -171,19 +183,20 @@ def load(spec_path: str | Path) -> Episode:
     t = 0.0
     shots = spec["shot"]
     for i, sh in enumerate(shots):
-        dur = song_len - t if i == len(shots) - 1 else sh.get("lines", 1) * line
+        dur = song_len - t if i == len(shots) - 1 else sh.get("seconds") or sh.get("lines", 1) * line   # seconds: a free length (stills)
         feel = (f" Feeling: {sh['feel']}, clearly readable in the faces, eyes and posture"
                 + ("" if sh.get("sing") else "; nobody is singing, lips closed or softly smiling unless laughing") + ".") if sh.get("feel") else ""
-        key = build_key(f"{sh['id']}_a", sh["seed"], sh["scene"], sh["key"] + feel)
+        key = build_key(f"{sh['id']}_a", sh["seed"], sh.get("scene"), sh["key"] + feel)
         end_key, end_same = None, sh.get("end") == "same"
         if isinstance(sh.get("end"), dict):
             e = sh["end"]
-            end_key = build_key(f"{sh['id']}_b", e["seed"], e.get("scene", sh["scene"]), e["key"] + feel)
-        motion = clip_text(sh["motion"])
+            end_key = build_key(f"{sh['id']}_b", e["seed"], e.get("scene", sh.get("scene")), e["key"] + feel)
+        motion = clip_text(sh.get("motion", ""))
         if sh.get("feel"):   # emotion shots: the feeling must read on faces; only lip-sync shots sing
             motion += f". The feeling: {sh['feel']}" + ("" if sh.get("sing") else f". {NO_SINGING}")
         ep.shots.append(Shot(sh["id"], t, dur, sh.get("frames") or frames_for(dur, ep.fps), motion,
-                             sh.get("sing", False), key, end_key, end_same, sh.get("clip_seed")))
+                             sh.get("sing", False), key, end_key, end_same, sh.get("clip_seed"),
+                             {k: sh[k] for k in ("move", "fx", "gentle", "warm", "title") if k in sh}))
         t += dur
     return ep
 
@@ -222,10 +235,11 @@ def _redo(ep: Episode, redo: list[str] | None, phase: str, dry: bool = False) ->
 
 
 def render_key(k: Key, out: Path, seed: int | None = None, dry: bool = False) -> None:
-    """One keyframe (FLUX.2 edit: scene + reference images + prompt). Same prompt + seed = same image."""
-    _run(["uv", "run", "--project", str(ROOT / "spikes/envs/image"), "mflux-generate-flux2-edit", *FLUX, "--image-paths",
-          *map(str, k.images), "--seed", str(k.seed if seed is None else seed), "--width", "1280", "--height", "720",
-          "--prompt", k.prompt, "--output", str(out)], dry, log=out.with_suffix(".log"))
+    """One keyframe (FLUX.2 edit: scene + reference images + prompt; plain FLUX.2 when there are no images).
+    Same prompt + seed = same image."""
+    tool = ["mflux-generate-flux2-edit", *FLUX, "--image-paths", *map(str, k.images)] if k.images else ["mflux-generate-flux2", *FLUX]
+    _run(["uv", "run", "--project", str(ROOT / "spikes/envs/image"), *tool, "--seed", str(k.seed if seed is None else seed),
+          "--width", str(k.width), "--height", str(k.height), "--prompt", k.prompt, "--output", str(out)], dry, log=out.with_suffix(".log"))
 
 
 def keys(ep: Episode, only=None, dry=False) -> None:
@@ -279,7 +293,33 @@ def clips(ep: Episode, only=None, dry=False) -> None:
             m.unlink(missing_ok=True)
 
 
+STILLS_FILM = ROOT / "pipeline/tools/stills_film.py"
+
+
+def assemble_stills(ep: Episode, dry=False) -> Path:
+    """Stills episode: every keyframe becomes a living shot (slow camera move, light effects, dissolves) on the song,
+    drawn by stills_film.py from film.json (written here from the shots' move / fx / gentle / warm / title)."""
+    shots = []
+    for s in ep.shots:
+        look = {"move": "push", "fx": ["dust"], **s.look}
+        if look.get("title"):
+            look["title"] = str(ep.dir / look["title"])
+        shots.append({"image": str(ep.keys_dir / f"{s.key.name}.png"), "dur": round(s.dur, 3), **look})
+    film = {"audio": str(ep.song), "fps": ep.spec.get("render", {}).get("fps", 30), "size": [ep.width, ep.height],
+            "xfade": ep.spec.get("stills", {}).get("xfade", 1.0), "out": str(ep.output), "shots": shots}
+    spec = ep.dir / "film.json"
+    if not dry:
+        spec.write_text(json.dumps(film, ensure_ascii=False, indent=1))
+    _run(["uv", "run", "--project", str(ROOT / "spikes/envs/image"), "python", str(STILLS_FILM), str(spec)], dry,
+         log=ep.dir / "film.log")
+    if not dry:
+        print(f"episode → {rel(ep.output)} ({_probe_seconds(ep.output):.1f}s)")
+    return ep.output
+
+
 def assemble(ep: Episode, dry=False) -> Path:
+    if ep.stills:
+        return assemble_stills(ep, dry)
     seg = ep.dir / "_seg"
     seg.mkdir(exist_ok=True)
     total = round((ep.shots[-1].start + ep.shots[-1].dur) * ep.fps)
@@ -407,6 +447,10 @@ def main(args) -> None:
     if args.plan:
         print(json.dumps(describe(ep), indent=1, ensure_ascii=False))
         return
+    if ep.stills:   # the pictures are the film: no video clips
+        if args.phase == "clips":
+            raise SystemExit("a stills episode has no clips: assemble builds the film from the keyframes")
+        phases = [ph for ph in phases if ph != "clips"]
     for ph in phases:
         if ph in ("keys", "clips"):
             _redo(ep, args.redo, ph, args.dry_run)

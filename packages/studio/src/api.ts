@@ -17,6 +17,8 @@ export interface LibraryItem { id: string; kind: "cast" | "prop" | "scene"; toke
 export interface Library { cast: LibraryItem[]; props: LibraryItem[]; scenes: LibraryItem[] }
 export interface EpisodeSummary {
   slug: string; title: string; lang?: string; project: string; shots: number; keys: number; clips: number;
+  /** "stills": the pictures are the film (slow camera moves and light, no video clips) */
+  kind: "clips" | "stills";
   keys_to_review: number; clips_to_review: number; empty_shots: number; has_song: boolean;
   stage: string; output: string | null; film: string | null; contact: string | null; poster: string | null; updated: number | null; scenes: string[]; cast: string[];
 }
@@ -38,14 +40,14 @@ export interface EpisodeDetail extends Omit<EpisodeSummary, "shots"> { width: nu
 export type EndSpec = "same" | { seed: number; key: string } | null;
 /** One [[shot]] as written in episode.toml (raw prompts with {tokens}), plus its timing and keyframe. */
 export interface ShotRow {
-  id: string; lyric: string | null; scene: string; seed: number; key: string; motion: string; feel: string | null; sing: boolean; end: EndSpec;
+  id: string; lyric: string | null; scene: string | null; seed: number; key: string; motion: string; feel: string | null; sing: boolean; end: EndSpec;
   lines: number | null; frames: number | null; clip_seed: number | null;
   start?: number; dur?: number; image: string | null; empty: boolean;
 }
 export type ShotFields = Partial<Pick<ShotRow, "lyric" | "scene" | "seed" | "key" | "motion" | "feel" | "sing" | "end" | "lines" | "frames">>;
 export interface TokenInfo { token: string; label: string; kind: "cast" | "prop" | "var"; image: string | null }
 export interface ShotList {
-  slug: string; episode: { title: string; lang?: string; status?: string }; song: { line_seconds?: number; audio?: string };
+  slug: string; episode: { title: string; lang?: string; status?: string; kind?: string }; song: { line_seconds?: number; audio?: string };
   vars: Record<string, string>; shots: ShotRow[]; tokens: TokenInfo[]; scenes: { id: string; image: string | null }[]; jobs: Job[];
 }
 export interface NewEpisodeReq { title: string; lang: "en" | "hi"; lyrics: string; line_seconds: number; bpm?: number; scene: string; slug?: string; project?: string; source?: string; copy_shots?: boolean }

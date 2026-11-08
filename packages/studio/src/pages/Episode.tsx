@@ -119,7 +119,7 @@ export function EpisodePage({ slug }: { slug: string }) {
               <div className="row" style={{ gap: 8 }}>
                 <a className="btn" href={href("episodes", slug, "options", sel)}>Try 4 options for {sel}</a>
                 <a className="btn" href={href("episodes", slug, "director", sel)}>Change {sel}…</a>
-                <a className="btn" href={href("episodes", slug, "review", "keys")}>Review keyframes</a>
+                <a className="btn" href={href("episodes", slug, "review", "keys")}>{d.kind === "stills" ? "Review pictures" : "Review keyframes"}</a>
               </div>
             )}
           </section>
@@ -220,29 +220,30 @@ function buildNodes(d: EpisodeDetail): FlowNode[] {
       detail: d.empty_shots ? "Some lyric lines have no keyframe/motion prompts yet. The writer model can draft them." : "One shot per lyric line: who is where, and what happens.",
       action: { label: d.empty_shots ? "Open shot list →" : "Edit shot list", to: href("episodes", d.slug, "shots") },
     }),
-    node("03", "Keyframes", {
+    node("03", d.kind === "stills" ? "Pictures" : "Keyframes", {
       gate: true,
       kind: running("keys") ? "running" : published ? "done" : keysToReview ? "you" : d.keys === total && keysApproved === total ? "done" : "wait",
       state: running("keys") ? "Rendering" : published ? "Done" : keysToReview ? "Needs you" : `${d.keys}/${total}`,
       detail: `${d.keys} of ${total} made · ${keysApproved} approved${keysToReview ? ` · ${keysToReview} waiting for you` : ""}${checked("key")}.`,
-      action: keysToReview ? { label: "Review keyframes →", to: href("episodes", d.slug, "review", "keys") }
+      action: keysToReview ? { label: d.kind === "stills" ? "Review pictures →" : "Review keyframes →", to: href("episodes", d.slug, "review", "keys") }
         : d.empty_shots ? undefined
         : d.keys < total ? { label: "Make missing keyframes", phase: "keys" } : { label: "Open review", to: href("episodes", d.slug, "review", "keys") },
     }),
-    node("04", "Clips", {
+    ...(d.kind === "stills" ? [] : [node("04", "Clips", {
       gate: true,
       kind: running("clips") ? "running" : published ? "done" : clipsToReview ? "you" : d.clips === total && clipsApproved === total ? "done" : "wait",
       state: running("clips") ? "Rendering" : published ? "Done" : clipsToReview ? "Needs you" : `${d.clips}/${total}`,
       detail: `${d.clips} of ${total} rendered (~8 min each at 720p) · ${clipsApproved} approved${checked("clip")}.`,
       action: clipsToReview ? { label: "Review clips →", to: href("episodes", d.slug, "review", "clips") }
         : d.clips < total ? { label: "Render missing clips", phase: "clips" } : { label: "Open review", to: href("episodes", d.slug, "review", "clips") },
-    }),
-    node("05", "Assemble", {
+    })]),
+    node(d.kind === "stills" ? "04" : "05", "Assemble", {
       kind: running("assemble") ? "running" : doneish(!!d.output), state: running("assemble") ? "Running" : d.output ? "Done" : "Waiting",
-      detail: "Cut every clip to its slot on the song grid and add the song.",
+      detail: d.kind === "stills" ? "Turn every picture into a living shot (slow camera move, light, dissolves) on the song. No GPU, about 20 min."
+        : "Cut every clip to its slot on the song grid and add the song.",
       action: d.output ? { label: "Watch episode", to: d.film ?? d.output } : { label: "Assemble now", phase: "assemble" },
     }),
-    node("06", "Upload pack", {
+    node(d.kind === "stills" ? "05" : "06", "Upload pack", {
       gate: true, kind: running("package") || running("upload") ? "running" : published ? "done" : d.output ? "you" : "wait",
       state: published ? "Published" : running("package") || running("upload") ? "Running" : d.output ? "Ready to upload" : "Waiting",
       detail: "1080p file with your channel intro (if you have one), thumbnail, title, description, tags and the YouTube checklist.",
