@@ -1,6 +1,7 @@
 // "Open on your phone": the studio's Wi-Fi address as a branded QR code (desktop only; phones are already there).
 import { Logo } from "./bits";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { api } from "../api";
 import { logoArea, qrEncode } from "../lib/qr.js";
 
@@ -50,8 +51,9 @@ export function PhoneSheet({ url: first, onClose }: { url: string | null; onClos
     window.addEventListener("keydown", f);
     return () => window.removeEventListener("keydown", f);
   }, [onClose]);
-  return (
-    <div style={{ position: "fixed", inset: 0, zIndex: 50, display: "grid", placeItems: "center", padding: 16 }}>
+  // a portal on <body> above everything (players, sheets, bars): the sidebar is its own stacking context
+  return createPortal(
+    <div style={{ position: "fixed", inset: 0, zIndex: 2000, display: "grid", placeItems: "center", padding: 16 }}>
       <button aria-label="Close" onClick={onClose} style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,.6)", border: 0, cursor: "pointer" }} />
       <section role="dialog" aria-modal="true" aria-labelledby="phone-title" className="card"
         style={{ position: "relative", width: "min(380px, 100%)", padding: 24, display: "flex", flexDirection: "column", alignItems: "center", gap: 14, textAlign: "center",
@@ -77,6 +79,7 @@ export function PhoneSheet({ url: first, onClose }: { url: string | null; onClos
         )}
         <button ref={done} className="btn btn-go" style={{ width: "100%", justifyContent: "center" }} onClick={onClose}>Done</button>
       </section>
-    </div>
+    </div>,
+    document.body,
   );
 }
