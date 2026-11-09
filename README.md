@@ -440,7 +440,7 @@ commands without running them.
 
 - **One GPU job at a time.** Keyframes, clips, songs, options and library pictures all wait in one queue (the
   Queue screen), which you can reorder, cancel or pause.
-- **Working hours.** By default jobs only start between 09:00 and 22:00, so your Mac isn't rendering all night.
+- **Working hours.** By default jobs only start between 09:00 and 23:30, so your Mac isn't rendering all night.
   Change or switch this off in the Queue settings. Quick jobs (the Director) run any time.
 - **Plays nicely with other AI apps.** If another large model is loaded in Ollama, the queue waits for it to finish.
 - **Close heavy apps** while clips render; memory is the limit, not speed.

@@ -66,7 +66,7 @@ export function QueuePage() {
             <label className="col" style={{ gap: 6 }}>
               <span className="small muted">Work hours</span>
               <input className="input" defaultValue={s.work_hours} onBlur={(e) => e.target.value !== s.work_hours && save({ work_hours: e.target.value })} aria-describedby="hours-help" />
-              <span id="hours-help" className="faint small">Format 09:00-22:00</span>
+              <span id="hours-help" className="faint small">Format 09:00-23:30</span>
             </label>
             <Toggle on={s.yield_to_ollama} onClick={() => save({ yield_to_ollama: !s.yield_to_ollama })} title="Make room for other apps" text="Waits while another large Ollama model is loaded." />
             <h2 style={{ marginTop: 6 }}>Auto-check</h2>

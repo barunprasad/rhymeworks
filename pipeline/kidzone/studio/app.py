@@ -1026,7 +1026,7 @@ def put_settings(body: dict):
         try:
             in_work_hours(str(body["work_hours"]))
         except ValueError:
-            raise HTTPException(400, "work_hours must look like 09:00-22:00")
+            raise HTTPException(400, "work_hours must look like 09:00-23:30")
     try:
         s = store.set_settings(**body)
     except KeyError as e:
