@@ -61,3 +61,12 @@ def test_refuses_duplicates_and_bad_ids(lib):
     with pytest.raises(ValueError, match="no option"):
         am.save(d["id"], "cand_9.png", "asha_two")
     assert not list((lib / "cast").iterdir())
+
+
+def test_per_round_is_kept_to_one_to_eight():
+    from kidzone import assetmaker
+    assert assetmaker.per_round({}) == assetmaker.PER_ROUND
+    assert assetmaker.per_round({"per_round": 2}) == 2
+    assert assetmaker.per_round({"per_round": -3}) == 1
+    assert assetmaker.per_round({"per_round": 500}) == 8
+    assert assetmaker.per_round({"per_round": "x"}) == assetmaker.PER_ROUND

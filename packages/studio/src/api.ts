@@ -60,6 +60,9 @@ export interface UploadPack {
   text: { title: string; description: string; tags: string; meta: string } | null;
   thumbs: { name: string; url: string }[]; thumbnail: string | null;
   checks: { id: string; title: string; detail: string; on: boolean }[]; jobs: Job[];
+  /** Captions for Instagram and X, built from the YouTube text (or hand-written in upload_text.md). */
+  social: { instagram: string; x: string; x_length: number; url: string | null } | null;
+  youtube: string | null;   // the published video's link, once pasted
 }
 export type AssetKind = "cast" | "props" | "scenes";
 export interface AssetDraft {
@@ -113,7 +116,7 @@ export const api = {
   pack: (slug: string, intro: boolean) => req<Job>("POST", `/api/episodes/${slug}/run`, { phase: "package", intro }),
   introClips: () => req<{ path: string; url: string; seconds: number }[]>("GET", "/api/intro-clips"),
   upload: (slug: string) => req<UploadPack>("GET", `/api/episodes/${slug}/upload`),
-  saveUpload: (slug: string, s: { thumbnail?: string; checks?: string[] }) => req<{ ok: boolean }>("PUT", `/api/episodes/${slug}/upload`, s),
+  saveUpload: (slug: string, s: { thumbnail?: string; checks?: string[]; youtube?: string }) => req<{ ok: boolean }>("PUT", `/api/episodes/${slug}/upload`, s),
   publish: (slug: string, published = true) => req<EpisodeSummary>("POST", `/api/episodes/${slug}/publish`, { published }),
   drafts: () => req<AssetDraft[]>("GET", "/api/drafts"),
   draft: (id: string) => req<AssetDraft>("GET", `/api/drafts/${id}`),

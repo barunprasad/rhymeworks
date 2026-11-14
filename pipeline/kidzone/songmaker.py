@@ -190,9 +190,9 @@ def master(ep: pixar.Episode, take: str) -> dict:
             raise RuntimeError(f"split_vocals failed:\n{res.stderr[-2000:]}")
         info = json.loads(res.stdout.strip().splitlines()[-1])
         print("key master", flush=True)
-        log("master", "mastering (EQ, glue, limiter, −14 LUFS) …")
+        log("master", "mastering (keeps the take's tone; limiter, −14 LUFS) …")
         subprocess.run(["uv", "run", "--project", str(AUDIO_ENV), "python", str(TOOLS / "polish.py"), str(src), str(t / "master.wav"),
-                        json.dumps({"target": DEFAULT_TARGET, "lufs": -14})], check=True, capture_output=True, env=OFFLINE)
+                        json.dumps({"target": None, "glue": False, "lufs": -14})], check=True, capture_output=True, env=OFFLINE)
         first = info["first_vocal"]
         intro_lines = round(first / line)   # 0 when the singing starts right away (then the start is trimmed, never padded with silence)
         shift = round(intro_lines * line - first, 3)   # > 0: pad silence in front, < 0: trim the start of the intro

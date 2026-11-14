@@ -16,8 +16,8 @@ from pathlib import Path
 from .. import pixar
 from .specedit import _shot_block
 
-FIELDS = ("lyric", "scene", "seed", "key", "motion", "feel", "sing", "end", "lines", "frames", "clip_seed")
-ORDER = ("id", "lyric", "seed", "clip_seed", "scene", "sing", "end", "lines", "frames", "feel", "key", "motion")   # for new lines
+FIELDS = ("lyric", "scene", "style", "seed", "key", "motion", "feel", "sing", "end", "lines", "frames", "clip_seed")
+ORDER = ("id", "lyric", "seed", "clip_seed", "scene", "style", "sing", "end", "lines", "frames", "feel", "key", "motion")   # for new lines
 SHOT_HDR = re.compile(r"^\[\[shot\]\]\s*$", re.M)
 ID_RE = re.compile(r"^s\d{2,3}[a-z]?$")
 
@@ -295,7 +295,7 @@ def new_episode(ep_dir: Path, title: str, lang: str, lines: list[str], line_seco
         *(f"{k} = {toml_value(v)}" for k, v in src.get("vars", {}).items()),
         "",
     ]
-    keep = ("seed", "scene", "sing", "end", "lines", "feel", "key", "motion")
+    keep = ("seed", "scene", "style", "sing", "end", "lines", "feel", "key", "motion")
     shots, copied = [], []
     if copy_shots and src.get("shot"):
         # the source's shots as they are (a shot may span several lines; a line may repeat; instrumental shots stay),

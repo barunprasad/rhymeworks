@@ -66,3 +66,5 @@ def test_chapters_shift_for_the_intro_version(monkeypatch):
     assert upload.description_for(ep, old, True) == desc
     shifted = upload.description_for(ep, old, False)
     assert "00:00 Kite Song\n00:21 Round we go\n00:58 Wipers" in shifted and "Up we go" not in shifted   # 9.3 s < 10 s: dropped
+    medley = {"meta": new["meta"], "description": "00:00 Gayatri Mantra\n01:12 Thumak Chalat\n"}   # a medley's first song keeps its name
+    assert upload.description_for(ep, medley, True) == "00:00 Gayatri Mantra\n01:16 Thumak Chalat\n"

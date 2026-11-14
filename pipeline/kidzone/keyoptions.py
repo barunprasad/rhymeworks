@@ -64,6 +64,12 @@ def use(spec: Path, sid: str, seed: int) -> Path:
             shutil.copy2(cur, dst)
     shotlist.update(spec, sid, {"seed": seed})
     shutil.copy2(src, cur)
+    end = (old or {}).get("end")
+    if isinstance(end, dict) and (end.get("from") == "start" or end.get("plate")):
+        # the end key (and a travel shot's plate) is an edit of the start key: drawn from the old one, it no longer matches,
+        # so it goes; the next keys run draws it again from the new start key
+        for stale in ("_b", "_p"):
+            (ep_dir / "keys" / f"{sid}{stale}.png").unlink(missing_ok=True)
     review.decide(ep_dir, "keys", sid, "approved", cur.stat().st_mtime)
     return cur
 

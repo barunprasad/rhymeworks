@@ -5,12 +5,14 @@ ACE-Step runs as a local API server that is started for this stage only and stop
 """
 
 import json
+import os
+import signal
 import subprocess
 import time
 import urllib.request
 from pathlib import Path
 
-from .. import gates
+from .. import gates, paths
 from ..core import ACE_DIR, AUDIO_ENV, OFFLINE, Episode, log, read_json, run_tool, wait_ollama_unloaded, write_json
 from ..models import EpisodeBrief, Storyboard
 
@@ -36,29 +38,120 @@ def _post(path: str, payload: dict, timeout: float = 60) -> dict:
     return body["data"]
 
 
-class AceServer:
-    def __enter__(self):
-        wait_ollama_unloaded()
-        env = {**OFFLINE, "ACESTEP_LM_BACKEND": "mlx", "ACESTEP_LM_MODEL_PATH": "acestep-5Hz-lm-1.7B"}
-        self.logf = open(ACE_DIR / "kidzone_server.log", "w")
-        self.proc = subprocess.Popen(["uv", "run", "acestep-api", "--host", "127.0.0.1", "--port", "8001"], cwd=ACE_DIR, env=env, stdout=self.logf, stderr=subprocess.STDOUT)
-        for _ in range(180):
+ACE_PIDFILE = paths.STATE / "ace_server.pid"   # the `uv run acestep-api` this studio started (each STATE has its own)
+
+
+def _ps(pid: int, field: str) -> str:
+    return subprocess.run(["ps", "-o", f"{field}=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+
+
+def _ace_pids() -> set[int]:
+    """ACE-Step server processes this studio may stop: the one it started (pid file) and any orphan whose job is gone
+    (its `uv run` wrapper belongs to launchd, pid 1). A server another studio's live job is using is left alone, and so is
+    anything else that happens to use port 8001."""
+    try:
+        own = int(ACE_PIDFILE.read_text())
+    except (OSError, ValueError):
+        own = None
+    out = subprocess.run(["pgrep", "-f", "acestep-api"], capture_output=True, text=True).stdout.split()
+    found: set[int] = set()
+    for pid in map(int, out):
+        if "acestep-api" not in _ps(pid, "command"):
+            continue
+        top = pid
+        parent = int(_ps(pid, "ppid") or 0)
+        if parent and "acestep-api" in _ps(parent, "command"):
+            top = parent   # the python under its `uv run` wrapper
+        if own in (pid, top) or _ps(top, "ppid") == "1":
+            found |= {pid, top}
+    return found
+
+
+def stop_stale_server() -> bool:
+    """Stop a leftover ACE-Step API server (a song job that died before its cleanup). An idle one keeps ~20 GB of models
+    in memory and starves the video model. Returns True when one was found."""
+    pids = _ace_pids()
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        for pid in pids:
             try:
-                urllib.request.urlopen(API + "/health", timeout=2)
-                return self
-            except OSError:
-                if self.proc.poll() is not None:
-                    raise RuntimeError("ACE-Step server exited; see kidzone_server.log")
-                time.sleep(1)
-        raise RuntimeError("ACE-Step server did not start")
+                os.kill(pid, sig)
+            except ProcessLookupError:
+                pass
+        for _ in range(20):
+            if not any(_alive(p) for p in pids):
+                break
+            time.sleep(0.5)
+        else:
+            continue
+        break
+    ACE_PIDFILE.unlink(missing_ok=True)
+    return bool(pids)
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+
+
+def _exit_on_sigterm(*_):
+    raise SystemExit(143)   # a cancelled job unwinds its `with AceServer()` instead of leaving the server behind
+
+
+class AceServer:
+    """The ACE-Step API server for the length of one job: started on enter, stopped (with everything it started) on exit,
+    also when the job is cancelled or fails while the server is still loading."""
+
+    def __enter__(self):
+        self.proc = self.logf = self._prev = None
+        wait_ollama_unloaded()
+        if stop_stale_server():
+            log("song", "stopped an ACE-Step server left over from an earlier job")
+        try:
+            self._prev = signal.signal(signal.SIGTERM, _exit_on_sigterm)
+        except ValueError:   # not the main thread
+            self._prev = None
+        try:
+            env = {**OFFLINE, "ACESTEP_LM_BACKEND": "mlx", "ACESTEP_LM_MODEL_PATH": "acestep-5Hz-lm-1.7B"}
+            self.logf = open(ACE_DIR / "kidzone_server.log", "w")
+            self.proc = subprocess.Popen(["uv", "run", "acestep-api", "--host", "127.0.0.1", "--port", "8001"], cwd=ACE_DIR, env=env,
+                                         stdout=self.logf, stderr=subprocess.STDOUT,
+                                         start_new_session=True)   # own group: stopping it also stops the python it starts
+            ACE_PIDFILE.parent.mkdir(parents=True, exist_ok=True)
+            ACE_PIDFILE.write_text(str(self.proc.pid))
+            for _ in range(180):
+                try:
+                    urllib.request.urlopen(API + "/health", timeout=2)
+                    return self
+                except OSError:
+                    if self.proc.poll() is not None:
+                        raise RuntimeError("ACE-Step server exited; see kidzone_server.log")
+                    time.sleep(1)
+            raise RuntimeError("ACE-Step server did not start")
+        except BaseException:   # cancelled or failed while loading: __exit__ is not called for us, so clean up here
+            self.__exit__()
+            raise
 
     def __exit__(self, *_):
-        self.proc.terminate()
-        try:
-            self.proc.wait(20)
-        except subprocess.TimeoutExpired:
-            self.proc.kill()
-        self.logf.close()
+        if self._prev is not None:   # first, so a second SIGTERM can't interrupt the cleanup
+            signal.signal(signal.SIGTERM, self._prev)
+            self._prev = None
+        if self.proc is not None:
+            try:
+                os.killpg(self.proc.pid, signal.SIGTERM)
+                self.proc.wait(20)
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(self.proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            except ProcessLookupError:
+                pass
+        stop_stale_server()
+        if self.logf is not None:
+            self.logf.close()
 
 
 def generate(out_dir: Path, lang: str, lyrics: str, style: str, bpm: int, duration: float, takes: int, key: str | None = None) -> list[str]:

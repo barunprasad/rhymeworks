@@ -4,7 +4,8 @@
    equal-power crossfade, so everything after the splice is the untouched original (lip-sync exact).
 2. Optional stem remix: vocals (Spleeter) get de-essing, presence EQ, a little plate reverb and
    +gain; the accompaniment keeps the repainted intro.
-3. Master: EQ toward a target tonal balance, de-ess, glue compression, true-peak limit, loudness.
+3. Master: keep the take's own tone by default (or EQ toward a target tonal balance and glue-compress when asked),
+   de-ess, bring it to the loudness first, then true-peak limit, then a linear loudness trim.
 
 Usage (audio env):
   python polish.py <take.wav> <out.wav> '<json opts>'
@@ -61,6 +62,15 @@ def plate_ir(sec: float = 1.4, seed: int = 7) -> np.ndarray:
     return ir / np.sqrt((ir ** 2).sum(0))
 
 
+def _loudnorm(src: Path, lufs: float, chain: str | None = None, out: str | None = None) -> dict:
+    """Measure (chain None) or apply a loudnorm chain; returns loudnorm's JSON report."""
+    af = (chain or f"loudnorm=I={lufs}:TP=-1.0:LRA=20") + ":print_format=json"
+    cmd = ["ffmpeg", "-hide_banner", "-y", "-i", str(src), "-af", af, *(["-ar", str(SR), out] if out else ["-f", "null", "-"])]
+    r = subprocess.run(cmd, capture_output=True, text=True).stderr
+    j = r[r.rfind("{"):]
+    return json.loads(j[: j.find("}") + 1])
+
+
 def ff(src: str, dst: str, chain: list[str]) -> None:
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", src, "-af", ",".join(chain), "-ar", str(SR), dst], check=True)
 
@@ -94,29 +104,30 @@ def main() -> None:
         x = acc + g * (v2 + st.get("reverb", 0.12) * wet)
 
     sf.write(tmp / "mix.wav", x / max(1.0, np.abs(x).max() / 0.98), SR)
-    target = opts["target"]
-    cur = band_balance(str(tmp / "mix.wav"))
+    # target None = keep the take's own tone (ACE takes are already produced; a fixed target pulled the kick and bass of
+    # the rock-style bhajans down and pushed the vocal up, 2026-11-11). A target dict EQs toward it as before.
+    target = opts.get("target")
+    cur = band_balance(str(tmp / "mix.wav")) if target else {}
     eq = []
-    for k, (_, _, fc) in BANDS.items():
+    for k, (_, _, fc) in (BANDS.items() if target else ()):
         g = max(-6.0, min(6.0, target["bands"][k] - cur[k]))
         if abs(g) < 0.75:
             continue
         eq.append(f"lowshelf=f=70:g={g:.1f}" if k == "sub_20_60" else f"highshelf=f=5000:g={g:.1f}" if k == "high_4k_11k"
                   else f"equalizer=f={fc}:width_type=o:width=1.4:g={g:.1f}")
     lufs = opts.get("lufs", -14)
-    chain = ["highpass=f=30", *eq, "deesser=i=0.25:m=0.5:f=0.5",
-             "acompressor=threshold=-18dB:ratio=2:attack=25:release=250:makeup=1.5",
-             "alimiter=limit=0.89:attack=5:release=60:level=disabled"]
-    ff(str(tmp / "mix.wav"), str(tmp / "pre.wav"), chain)
-    # two-pass loudnorm for accurate loudness
-    r = subprocess.run(["ffmpeg", "-hide_banner", "-i", str(tmp / "pre.wav"), "-af",
-                        f"loudnorm=I={lufs}:TP=-1.0:LRA=9:print_format=json", "-f", "null", "-"],
-                       capture_output=True, text=True).stderr
-    j = r[r.rfind("{"):]
-    m = json.loads(j[: j.find("}") + 1])
-    ff(str(tmp / "pre.wav"), out, [f"loudnorm=I={lufs}:TP=-1.0:LRA=9:measured_I={m['input_i']}:measured_TP={m['input_tp']}:"
-                                   f"measured_LRA={m['input_lra']}:measured_thresh={m['input_thresh']}:offset={m['target_offset']}:linear=true"])
-    print(json.dumps({"out": out, "eq": eq}))
+    glue = ["acompressor=threshold=-18dB:ratio=2:attack=25:release=250:makeup=1.5"] if opts.get("glue", True) else []
+    ff(str(tmp / "mix.wav"), str(tmp / "shaped.wav"), ["highpass=f=30", *eq, "deesser=i=0.25:m=0.5:f=0.5", *glue])
+    # Gain to the target loudness BEFORE the limiter, so the limiter catches the peaks the gain creates. The limiter runs
+    # 4× oversampled so it also catches the peaks between samples (true peak); the last step is a plain volume trim,
+    # never loudnorm's dynamic mode (which silently compresses when a linear trim would overshoot −1 dBTP).
+    gain = lufs - float(_loudnorm(tmp / "shaped.wav", lufs)["input_i"])
+    ff(str(tmp / "shaped.wav"), str(tmp / "pre.wav"),
+       [f"volume={gain:.2f}dB", f"aresample={SR * 4}", "alimiter=limit=0.86:attack=5:release=60:level=disabled", f"aresample={SR}"])
+    trim = lufs - float(_loudnorm(tmp / "pre.wav", lufs)["input_i"])
+    ff(str(tmp / "pre.wav"), out, [f"volume={trim:.2f}dB"])
+    done = _loudnorm(Path(out), lufs)
+    print(json.dumps({"out": out, "eq": eq, "gain_db": round(gain, 2), "trim_db": round(trim, 2), "lufs": float(done["input_i"]), "true_peak": float(done["input_tp"])}))
 
 
 if __name__ == "__main__":

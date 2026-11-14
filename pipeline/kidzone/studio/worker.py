@@ -28,6 +28,12 @@ KINDS = PHASES + ("check", "draft", "upload", "asset", "song", "master", "import
                                                        # check = `kidzone check` (picture auto-check, queued after keys/clips)
 
 
+ACE_KINDS = ("song", "voice")   # jobs that start the ACE-Step server (song takes, voice samples)
+
+
+from ..stages.song import stop_stale_server  # noqa: E402
+
+
 def episode_spec(slug: str) -> Path:
     p = paths.EPISODES / slug / "episode.toml"
     if not p.exists():
@@ -77,8 +83,12 @@ def ollama_busy() -> bool:
 
 def pending_items(slug: str, kind: str, only: list[str] | None, redo: list[str] | None, args: dict | None = None) -> int:
     """How many keyframes/clips this job will actually render (existing outputs are skipped by the engine)."""
-    if kind == "asset":
-        return 4
+    if kind == "asset":   # `slug` is the draft id; a draft may ask for its own number of options
+        from .. import assetmaker
+        try:
+            return assetmaker.per_round(assetmaker.load(slug))
+        except (OSError, ValueError, KeyError):
+            return assetmaker.PER_ROUND
     if kind == "import":
         return 2   # beat + alignment / vocal
     if kind in ("song", "master"):
@@ -217,6 +227,8 @@ class Worker(threading.Thread):
             self.events.publish("job", job=self.store.job(jid))
             return
         self.current = jid
+        if kind not in QUICK:   # an orphaned song engine (its job died while it was still loading) must not share the GPU
+            stop_stale_server()
         self._set_state("running")
         self.store.update_job(jid, status="running", started=time.time(), progress=0, log=str(log), message="starting")
         self.events.publish("job", job=self.store.job(jid))
@@ -237,6 +249,8 @@ class Worker(threading.Thread):
                     self.events.publish("job", job=self.store.job(jid))
             rc = self.proc.wait()
         self.proc, self.current = None, None
+        if kind in ACE_KINDS:   # backstop: never leave the song engine (~20 GB) running after a song job
+            stop_stale_server()
         if self.store.job(jid)["status"] == "cancelled":
             return
         ok = rc == 0

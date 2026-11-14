@@ -107,8 +107,12 @@ def description_for(ep: pixar.Episode, text: dict, with_intro: bool) -> str:
     for k, i in enumerate(rows):
         m = CHAPTER_LINE.match(lines[i])
         t = int(m.group(1)) * 60 + int(m.group(2))
-        if k == 0:   # 00:00 stays; it names the channel in the intro version and the song in the original
-            out.append((i, f"00:00 {(proj.get('name') or 'Intro') + '!' if with_intro else ep.spec['episode']['title']}"))
+        if k == 0:   # 00:00 stays. A generic first chapter (the title or the channel) names the channel in the intro
+            # version and the song in the original; a medley's first song keeps its own name (the intro is too short to be one)
+            chan, title, label = f"{proj.get('name') or 'Intro'}!", ep.spec["episode"]["title"], m.group(3).strip()
+            if label in (title, chan):
+                label = chan if with_intro else title
+            out.append((i, f"00:00 {label}"))
             last = 0.0
             continue
         t = max(0.0, t + delta)
@@ -122,11 +126,81 @@ def description_for(ep: pixar.Episode, text: dict, with_intro: bool) -> str:
 
 
 def parse_text(md: str) -> dict:
-    """Read an upload_text.md back: {title, description, tags, meta}."""
+    """Read an upload_text.md back: {title, description, tags, meta}, plus `instagram` / `x` when the file has a hand-written
+    "## Instagram" / "## X" section (they replace the generated captions)."""
     sec = {m.group(1).split("(")[0].strip().lower(): m.group(2).strip()
            for m in re.finditer(r"^## ([^\n]+)\n(.*?)(?=^## |\Z)", md, re.M | re.S)}
     meta = md.split("## ", 1)[0]
-    return {"title": sec.get("title", ""), "description": sec.get("description", ""), "tags": sec.get("tags", ""), "meta": meta.strip()}
+    out = {"title": sec.get("title", ""), "description": sec.get("description", ""), "tags": sec.get("tags", ""), "meta": meta.strip()}
+    out.update({k: sec[k] for k in ("instagram", "x") if sec.get(k)})
+    return out
+
+
+# ---------------------------------------------------------------- captions for Instagram and X
+
+IG_LIMIT, IG_TAGS = 2200, 10   # Instagram allows 2,200 characters and 30 hashtags; about 10 reads best
+X_LIMIT, X_URL, X_TAGS = 280, 23, 2   # X counts every link as 23 characters
+YOUTUBE_URL = re.compile(r"^https://(www\.|m\.)?(youtube\.com/(watch\?v=|shorts/|live/)|youtu\.be/)[\w-]{6,}\S*$")
+_X_LIGHT = ((0, 0x10FF), (0x2000, 0x200D), (0x2010, 0x201F), (0x2032, 0x2037))   # twitter-text: these weigh 1, the rest 2
+
+
+_URL = re.compile(r"https?://\S+")
+_EMOJI_SEQ = re.compile(r"[^\s](?:\uFE0F|\u200D[^\s]\uFE0F?|[\U0001F3FB-\U0001F3FF])+")   # VS16 / ZWJ / skin-tone sequences
+
+
+def x_length(text: str, url: str | None = None) -> int:
+    """Length as X counts it: every link 23, most scripts (Latin, Devanagari …) 1 per character, emoji and CJK 2; an
+    emoji sequence (▶️, 👨‍👩‍👧, 👍🏽) counts once."""
+    n = X_URL * len(_URL.findall(text))
+    text = _URL.sub("", text)
+    n += 2 * len(_EMOJI_SEQ.findall(text))
+    text = _EMOJI_SEQ.sub("", text)
+    return n + sum(1 if any(a <= ord(c) <= b for a, b in _X_LIGHT) else 2 for c in text)
+
+
+def _hashtags(text: dict, channel: str, n: int) -> list[str]:
+    """Hashtags from the description's own hashtag line first, then the (English) tags, the channel last."""
+    own = [h for ln in text.get("description", "").splitlines() if ln.strip().startswith("#") for h in ln.split() if h.startswith("#")]
+    from_tags = ["#" + re.sub(r"[^a-z0-9]", "", t.lower()) for t in text.get("tags", "").split(",") if t.strip().isascii()]
+    chan = re.sub(r"[^a-z0-9]", "", channel.lower())
+    chan = "#" + chan if chan else ""   # a channel name without Latin letters gives no hashtag (never a lone "#")
+    seen, out = {chan.lower()}, []
+    for h in own + from_tags:
+        if 2 < len(h) <= 24 and h.lower() not in seen:
+            seen.add(h.lower())
+            out.append(h)
+    out = out[: max(0, n - bool(chan))]
+    return out + ([chan] if chan else [])
+
+
+def social(ep: pixar.Episode, text: dict, url: str | None = None) -> dict:
+    """Instagram and X captions built from the YouTube text: no chapters, lyrics or tags, a short pitch, a few hashtags and
+    the way to the full song. A hand-written "## Instagram" / "## X" section in upload_text.md wins."""
+    proj = paths.projects().get(ep.spec["episode"].get("project") or paths.default_project(), {})
+    channel = proj.get("name", "")
+    parts = [p.strip() for p in text.get("title", "").split("|") if p.strip() and p.strip().lower() != channel.lower()]
+    title = " | ".join(parts) or ep.spec["episode"]["title"]
+    paras = [p.strip() for p in text.get("description", "").strip().split("\n\n")]
+    pitch = next((p for p in paras if p and not CHAPTER_LINE.match(p.splitlines()[0]) and not p.startswith(("🎵", "#"))), "")
+    first = re.split(r"(?<=[.!?।])\s+", pitch)[0] if pitch else ""
+    where = (f"▶️ Full song on YouTube: {url}" if url else f"▶️ Full song on YouTube: {channel} (link in bio)" if channel
+             else "▶️ Full song on YouTube (link in bio)")
+
+    ig = text.get("instagram")
+    if not ig:
+        tags = " ".join(_hashtags(text, channel, IG_TAGS))
+        room = max(0, IG_LIMIT - len(title) - len(where) - len(tags) - 8)
+        ig = "\n\n".join(p for p in (title[:IG_LIMIT - 400], pitch[:room].rstrip(), where, tags) if p)
+
+    x = text.get("x")
+    if not x:
+        tags = " ".join(_hashtags(text, channel, X_TAGS))
+        link = f"▶️ {url}" if url else f"▶️ On YouTube: {channel}" if channel else "▶️ On YouTube"
+        for body in ([f"{title}\n{first}"] if first else []) + [title, title[:90].rstrip() + "…"]:
+            x = f"{body}\n\n{link}\n{tags}".strip()
+            if x_length(x, url) <= X_LIMIT:
+                break
+    return {"instagram": ig, "x": x, "x_length": x_length(x, url), "url": url}
 
 
 def write_text(ep: pixar.Episode, force: bool = False, chat=chat_json) -> Path:
@@ -295,6 +369,8 @@ def save_state(ep_dir: Path, st: dict) -> dict:
     lines = ["# Upload choices made in the Rhymeworks studio (safe to edit by hand)."]
     if st.get("thumbnail"):
         lines.append(f"thumbnail = {json.dumps(st['thumbnail'], ensure_ascii=False)}")
+    if st.get("youtube"):
+        lines.append(f"youtube = {json.dumps(st['youtube'])}   # the published video, used in the Instagram / X captions")
     lines.append(f"checks = [{', '.join(json.dumps(c) for c in st.get('checks', []))}]")
     p.write_text("\n".join(lines) + "\n")
     return load_state(ep_dir)

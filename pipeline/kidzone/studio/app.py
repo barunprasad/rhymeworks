@@ -782,6 +782,7 @@ def get_upload(slug: str):
         "ending": (lambda e: e if e and e.get("kind") == "silent" else None)(None if ep.spec["episode"].get("status") == "published" else ending.suggest(ep)),
         "intro": {"name": intro.name, "url": file_url(intro), "project": proj.get("name")} if intro else None,
         "text": text, "thumbs": [{"name": p.name, "url": file_url(p)} for p in thumbs], "thumbnail": chosen,
+        "social": up.social(ep, text, st.get("youtube")) if text else None, "youtube": st.get("youtube"),
         "checks": [{"id": k, "title": a.format(playlist=playlist), "detail": b, "on": k in st.get("checks", []) or ("checks" not in st and ep.spec["episode"].get("status") == "published")} for k, a, b in CHECKS],
         "jobs": [j for j in store.jobs(("queued", "running")) if j["episode"] == slug],
     }
@@ -790,6 +791,7 @@ def get_upload(slug: str):
 class UploadState(BaseModel):
     thumbnail: str | None = None
     checks: list[str] | None = None
+    youtube: str | None = None   # the published video's link ("" clears it); used in the Instagram / X captions
 
 
 @app.put("/api/episodes/{slug}/upload")
@@ -803,6 +805,11 @@ def put_upload(slug: str, req: UploadState):
         st["thumbnail"] = req.thumbnail
     if req.checks is not None:
         st["checks"] = [c for c in req.checks if c in {k for k, _, _ in CHECKS}]
+    if req.youtube is not None:
+        link = req.youtube.strip()
+        if link and not up.YOUTUBE_URL.match(link):
+            raise HTTPException(400, "paste the video's YouTube link (youtube.com/watch?v=…, youtu.be/… or youtube.com/shorts/…)")
+        st["youtube"] = link or None
     up.save_state(d, st)
     events.publish("spec", episode=slug)
     return {"ok": True}

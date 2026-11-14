@@ -24,6 +24,7 @@ from .paths import ASSETS, DRAFTS, REGISTRY  # noqa: E402,F401
 FLUX = ["--model", "mflux-community/flux2-klein-4b-mflux-q4", "--base-model", "flux2-klein-4b", "--steps", "4"]
 # A draft folder may hold reference.jpg (e.g. a photo of the user, who asked for a cartoon of themselves): edit mode then
 # restyles that photo; it never leaves the gitignored studio/drafts folder.
+ART_PROMPT = ("Redraw the picture in the image as {style}. Keep its characters' design, pose, colours and composition. {desc}")
 REF_PROMPT = ("Turn the person in the image into a {style}. Keep their face shape, eyes, nose, smile, skin tone and hairstyle so they "
               "are clearly recognisable, as a stylised Pixar character, not a photo. {desc}")
 KINDS = {
@@ -141,10 +142,12 @@ def make_options(did: str, n: int = PER_ROUND) -> list[Path]:
         data = update(did, **suggest_ref(data))
     wait_ollama_unloaded()
     folder, w, h, style = KINDS[data["kind"]]
+    style = data.get("look") or style   # a draft may set its own look (e.g. grown-up, majestic deities instead of "cute")
     prompt = f"{style}. {data['description']}"
     used = {int(re.search(r"\d+", p).group()) for p in data["candidates"]}
     ref_img = next((p for p in d.glob("reference.*") if p.suffix.lower() in (".jpg", ".jpeg", ".png")), None)
-    if ref_img is not None and not data.get("adult_consent"):
+    # "artwork": true = the reference is a picture (not a photo of a person) the owner chose to restyle from
+    if ref_img is not None and not data.get("adult_consent") and not data.get("artwork"):
         # Channel rule: no photos of children. A photo reference is only for an adult who agreed to it, confirmed in
         # draft.json ("adult_consent": true). The photo itself stays in studio/drafts on this computer (never synced).
         raise ValueError(f"{did}: reference photo needs \"adult_consent\": true in draft.json "
@@ -158,7 +161,7 @@ def make_options(did: str, n: int = PER_ROUND) -> list[Path]:
         out = d / f"cand_{seed}.png"
         print(f"key cand_{seed}", flush=True)   # progress line for the studio worker
         use_ref = ref_img is not None   # a reference photo: draw every option from it
-        cmd = (["mflux-generate-flux2-edit", *FLUX, "--image-paths", str(ref_img), "--prompt", REF_PROMPT.format(style=style, desc=data["description"])]
+        cmd = (["mflux-generate-flux2-edit", *FLUX, "--image-paths", str(ref_img), "--prompt", (ART_PROMPT if data.get("artwork") else REF_PROMPT).format(style=style, desc=data["description"])]
                if use_ref else ["mflux-generate-flux2", *FLUX, "--prompt", prompt])
         res = subprocess.run(["uv", "run", "--project", str(IMAGE_ENV), *cmd, "--width", str(w), "--height", str(h),
                               "--seed", str(seed), "--output", str(out)], capture_output=True, text=True,
@@ -227,5 +230,13 @@ def save(did: str, candidate: str, asset_id: str, ref: str | None = None, style:
     return {"id": asset_id, "kind": kind, "file": rel}
 
 
+def per_round(data: dict) -> int:
+    """Options per round: a draft may ask for its own number (draft.json `per_round`), kept to 1–8."""
+    try:
+        return max(1, min(8, int(data.get("per_round") or PER_ROUND)))
+    except (TypeError, ValueError):
+        return PER_ROUND
+
+
 def main(args) -> None:
-    make_options(args.draft)
+    make_options(args.draft, per_round(load(args.draft)))

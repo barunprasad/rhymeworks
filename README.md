@@ -70,7 +70,7 @@ One **episode** = one song video, usually 1–3 minutes long:
 | Keyframes | A Pixar-style 3D picture per shot, built from *your* characters and places so they look the same in every shot | FLUX.2 klein 4B |
 | Moving clips | Each keyframe animated for the length of its line (about 4–8 s), with optional lip-sync on shots you switch it on for | LTX-2.3 |
 | Film | Clips cut exactly to the song and upscaled to 1920×1080; optionally a second file that opens with your channel intro | ffmpeg |
-| Upload pack | Thumbnails with real lettering (Latin and Devanagari), title, description with chapters and lyrics, tags, a YouTube checklist | Gemma 4, CoreText, Pillow |
+| Upload pack | Thumbnails with real lettering (Latin and Devanagari), title, description with chapters and lyrics, tags, a YouTube checklist, Instagram and X captions | Gemma 4, CoreText, Pillow |
 
 You upload to YouTube yourself; Rhymeworks never touches your channel.
 
@@ -195,6 +195,10 @@ To make your own:
    (or only music plays) long before the film ends, the episode page says so and offers to **end the film** there, with
    the music fading out. In the Upload pack, **With … intro** makes a second file that opens with your channel's intro
    clip (set in Project settings); the original stays as it is, and the description's chapter times follow the file you pick.
+   **Other platforms** gives a short Instagram caption and an X post (within 280 characters) made from the same text:
+   no chapters or lyrics, a few hashtags and the way to the full song. Paste the video's YouTube link once it is up and
+   the X post links to it; a hand-written `## Instagram` or `## X` section in `upload/upload_text.md` replaces the
+   generated one. Uploading stays manual: after posting, tick the checklist and press **Mark as published**.
 
 ### Auto-check
 
@@ -223,7 +227,7 @@ one shot at a time with big Approve / Redo buttons. From 900 px wide you get the
 | **Review** | Keyframes and clips, one at a time: Approve, Redo (new seed, just that shot), or Options, with the auto-check's label on each |
 | **Options** | 4 versions of one keyframe side by side; using one saves its seed and approves it |
 | **Director** | Ask for a change in plain words ("make the ending happier", "add the puppy to the river shots"); it proposes edits, and nothing changes until you press Apply |
-| **Upload pack** | The finished file (original, and optionally with your channel intro), thumbnails, title, description with chapters and lyrics, tags, and a checklist for YouTube Studio |
+| **Upload pack** | The finished file (original, and optionally with your channel intro), thumbnails, title, description with chapters and lyrics, tags, a checklist for YouTube Studio, and captions for Instagram and X |
 | **Library** | Every character, prop, place and voice style, where each is used, and "New …" to make more |
 | **Queue** | The GPU queue: reorder, cancel, pause, set working hours, clear history |
 | **Projects** | One per channel. The project card at the top of the sidebar (on a phone, the round picture in the top bar) switches between them or shows all; Home and the episode list follow it, new episodes join it, and **Project settings** sets its name, picture, channel intro clip, languages and the closing line and playlist for uploads. Characters and places are shared by every project |

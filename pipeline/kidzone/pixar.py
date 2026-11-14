@@ -58,6 +58,9 @@ class Key:
     height: int = 720
 
 
+PLATE = ("The same picture with {what} removed: keep the place, background, light, colours and camera exactly the same, and "
+         "where they were, continue the background naturally. No text, no letters, no writing anywhere.")
+
 NO_SINGING = ("Nobody sings or talks: mouths stay closed or softly smiling (laughing is fine), "
               "and the feeling shows through the eyes, faces, gestures and body language")
 
@@ -75,6 +78,7 @@ class Shot:
     end_same: bool = False
     clip_seed: int | None = None  # per-shot LTX seed (set by a studio redo); default = [render] seed
     look: dict = field(default_factory=dict)   # stills episodes: move / fx / gentle / warm / title for stills_film.py
+    plate_key: Key | None = None   # travel shots: the start key with the moving characters removed (the end key's scene)
 
 
 @dataclass
@@ -136,8 +140,17 @@ def load(spec_path: str | Path) -> Episode:
 
     key_size = (ep.width, ep.height) if ep.stills else (1280, 720)
 
-    def build_key(name: str, seed: int, scene: str | None, text: str) -> Key:
-        images = [ASSETS / reg["scenes"][scene]] if scene else []   # no scene (stills episodes): the prompt sets the place
+    def build_key(name: str, seed: int, scene: str | None, text: str, style: str | None = None, base: Path | None = None,
+                  base_is_plate: bool = False) -> Key:
+        """style: a shot's own named style, [style] keyframe_<style> (e.g. pure nature shots in a film with people).
+        base: the shot's own start key (the end key is an edit of it: same place, light and characters), or with base_is_plate
+        the shot's plate (the start key with the travellers removed: they are drawn new at their end position)."""
+        if style and f"keyframe_{style}" not in st:
+            raise KeyError(f"{name}: no [style] keyframe_{style}")
+        if base:
+            scene = None
+        start = base.with_name(base.name.replace("_p.png", "_a.png")) if base and base_is_plate else None
+        images = ([base, start] if start else [base]) if base else [ASSETS / reg["scenes"][scene]] if scene else []   # no scene (stills episodes): the prompt sets the place
         present: list[str] = []
 
         def sub(m: re.Match) -> str:
@@ -152,19 +165,24 @@ def load(spec_path: str | Path) -> Episode:
                 present.append(tid)
                 images.append(ASSETS / cast[tid]["file"])
             words = custom or cast[tid]["ref"]
-            return f"{words[0].upper() + words[1:] if cap else words} ({ORD[present.index(tid) + (1 if scene else 0)]} image)"
+            return f"{words[0].upper() + words[1:] if cap else words} ({ORD[present.index(tid) + (2 if base and base_is_plate else 1 if scene or base else 0)]} image)"
 
         body = TOKEN.sub(sub, text)
-        sty = key_style
+        sty = st[f"keyframe_{style}"] if style else key_style
         people = [t for t in present if cast[t].get("person")]
         for t in order:
             if t in present and cast[t].get("style"):
                 sty += " " + cast[t]["style"]
-        if not people:
-            sty += " " + st.get("no_people", NO_PEOPLE)
+        if not people:   # a named style says itself what belongs in the picture
+            sty += " " + (st.get(f"no_people_{style}", "") if style else st.get("no_people", NO_PEOPLE))
         elif len(people) == 1 and cast[people[0]].get("alone"):
             sty += " " + cast[people[0]]["alone"]
-        lead = ("Use the first image as the scene and keep it unchanged. " if scene
+        lead = ("Use the first image as the scene and keep it unchanged. The second image shows this same shot a moment earlier: draw "
+                "the same characters with exactly the same looks and the same poses and actions as in the second image, only now at "
+                "the new position described here. " if base and base_is_plate
+                else "The first image is this same shot a few seconds earlier: keep its place, background, light, colours, camera "
+                "and every character's look exactly the same, and change only what is described here. " if base
+                else "Use the first image as the scene and keep it unchanged. " if scene
                 else "Each reference image shows one character; draw the whole picture new around them. " if present else "")
         return Key(name, seed, scene or "", f"{lead}{body} {sty}", images, present, *key_size)
 
@@ -186,17 +204,25 @@ def load(spec_path: str | Path) -> Episode:
         dur = song_len - t if i == len(shots) - 1 else sh.get("seconds") or sh.get("lines", 1) * line   # seconds: a free length (stills)
         feel = (f" Feeling: {sh['feel']}, clearly readable in the faces, eyes and posture"
                 + ("" if sh.get("sing") else "; nobody is singing, lips closed or softly smiling unless laughing") + ".") if sh.get("feel") else ""
-        key = build_key(f"{sh['id']}_a", sh["seed"], sh.get("scene"), sh["key"] + feel)
+        key = build_key(f"{sh['id']}_a", sh["seed"], sh.get("scene"), sh["key"] + feel, sh.get("style"))
         end_key, end_same = None, sh.get("end") == "same"
         if isinstance(sh.get("end"), dict):
             e = sh["end"]
-            end_key = build_key(f"{sh['id']}_b", e["seed"], e.get("scene", sh.get("scene")), e["key"] + feel)
+            base = ep.keys_dir / f"{sh['id']}_a.png" if e.get("from") == "start" else None   # end key = an edit of the start key
+            plate_key = None
+            if e.get("plate"):   # travel: an edit cannot move someone (it keeps them and adds a copy), so remove, then redraw
+                plate_key = Key(f"{sh['id']}_p", e["seed"] + 5000, "", PLATE.format(what=e["plate"]),
+                                [ep.keys_dir / f"{sh['id']}_a.png"], [], *key_size)
+                base = ep.keys_dir / f"{sh['id']}_p.png"
+            end_key = build_key(f"{sh['id']}_b", e["seed"], e.get("scene", sh.get("scene")), e["key"] + feel, sh.get("style"), base,
+                                base_is_plate=bool(e.get("plate")))
         motion = clip_text(sh.get("motion", ""))
         if sh.get("feel"):   # emotion shots: the feeling must read on faces; only lip-sync shots sing
             motion += f". The feeling: {sh['feel']}" + ("" if sh.get("sing") else f". {NO_SINGING}")
         ep.shots.append(Shot(sh["id"], t, dur, sh.get("frames") or frames_for(dur, ep.fps), motion,
                              sh.get("sing", False), key, end_key, end_same, sh.get("clip_seed"),
-                             {k: sh[k] for k in ("move", "fx", "gentle", "warm", "title") if k in sh}))
+                             {k: sh[k] for k in ("move", "fx", "gentle", "warm", "title") if k in sh},
+                             plate_key if isinstance(sh.get("end"), dict) else None))
         t += dur
     return ep
 
@@ -225,7 +251,7 @@ def _redo(ep: Episode, redo: list[str] | None, phase: str, dry: bool = False) ->
     for sid in redo or []:
         if sid not in ids:
             raise SystemExit(f"--redo: unknown shot {sid}")
-        paths = [ep.keys_dir / f"{sid}_a.png", ep.keys_dir / f"{sid}_b.png"] if phase == "keys" else [ep.clips_dir / f"{sid}.mp4"]
+        paths = ([ep.keys_dir / f"{sid}_{x}.png" for x in "apb"] if phase == "keys" else [ep.clips_dir / f"{sid}.mp4"])
         for p in paths:
             if p.exists():
                 print(f"redo: {'would remove' if dry else 'removed'} {rel(p)}")
@@ -245,7 +271,7 @@ def render_key(k: Key, out: Path, seed: int | None = None, dry: bool = False) ->
 def keys(ep: Episode, only=None, dry=False) -> None:
     ep.keys_dir.mkdir(exist_ok=True)
     for s in _selected(ep, only):
-        for k in [s.key] + ([s.end_key] if s.end_key else []):
+        for k in [s.key] + ([s.plate_key] if s.plate_key else []) + ([s.end_key] if s.end_key else []):
             out = ep.keys_dir / f"{k.name}.png"
             if out.exists():
                 continue
@@ -255,22 +281,38 @@ def keys(ep: Episode, only=None, dry=False) -> None:
         _contact(sorted(ep.keys_dir.glob("*_[ab].png")), ep.keys_dir / "contact.jpg")
 
 
+def clip_complete(path: Path, frames: int, fps: int) -> bool:
+    """A clip file that holds all its frames (a job stopped while the file was being written leaves a short one)."""
+    r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+                       capture_output=True, text=True)
+    try:
+        return float(r.stdout.strip()) >= frames / fps - 0.25
+    except ValueError:
+        return False
+
+
 def clips(ep: Episode, only=None, dry=False) -> None:
     ep.clips_dir.mkdir(exist_ok=True)
     for s in _selected(ep, only):
         size = ["-W", str(ep.width), "-H", str(ep.height), "--frame-rate", str(ep.fps), "--seed", str(s.clip_seed or ep.seed)]
         out = ep.clips_dir / f"{s.id}.mp4"
         if out.exists():
-            continue
+            if dry or clip_complete(out, s.frames, ep.fps):
+                continue
+            bad = ep.clips_dir / "rejected" / f"{s.id}_short.mp4"   # cut off while being written: make it again
+            bad.parent.mkdir(exist_ok=True)
+            out.rename(bad)
+            print(f"clip {s.id} was incomplete → redo")
         print(f"clip {s.id} ({s.frames} frames{', lip-sync' if s.sing else ''})")
         log = ep.clips_dir / f"{s.id}.log"
         key = str(ep.keys_dir / f"{s.key.name}.png")
+        part = ep.clips_dir / f"_part_{s.id}.mp4"   # written under a temporary name (not matching s*.mp4), renamed only when complete
         if s.sing:
             raw = ep.clips_dir / f"{s.id}_raw.mp4"
             _run(["uv", "run", "ltx-2-mlx", "a2v", "--distilled", *LTX_MODELS, *size, "-f", str(s.frames), "--image", key,
                   "--audio", str(ep.vocals), "--audio-start", str(round(s.start - ep.lead, 3)), "-p", s.motion, "-o", str(raw)],
                  dry, cwd=LTX_DIR, log=log)
-            _run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(raw), "-an", "-c:v", "copy", str(out)], dry)
+            _run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(raw), "-an", "-c:v", "copy", str(part)], dry)
             if not dry:
                 raw.unlink()
         else:
@@ -279,7 +321,9 @@ def clips(ep: Episode, only=None, dry=False) -> None:
                 end = key if s.end_same else str(ep.keys_dir / f"{s.end_key.name}.png")
                 imgs += ["--image", end, "last", "1.0", "guide"]
             _run(["uv", "run", "ltx-2-mlx", "generate", "--distilled", *LTX_MODELS, *size, "-f", str(s.frames), *imgs, "--no-audio",
-                  "-p", s.motion, "-o", str(out)], dry, cwd=LTX_DIR, log=log)
+                  "-p", s.motion, "-o", str(part)], dry, cwd=LTX_DIR, log=log)
+        if not dry:
+            part.rename(out)
     if not dry:
         mids = []
         for s in ep.shots:

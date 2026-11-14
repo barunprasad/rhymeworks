@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, useLoad, type UploadPack } from "../api";
 import { go, href } from "../router";
 import { ErrorNote } from "../components/bits";
@@ -166,6 +166,17 @@ export function UploadPage({ slug }: { slug: string }) {
               <CopyBlock label="TAGS" text={d.text.tags} copied={copied === "tags"} onCopy={() => copy("tags", d.text!.tags)} lang={d.lang} />
             </>
           )}
+
+          {d.social && (
+            <section className="col" aria-labelledby="soc" style={{ gap: 12 }}>
+              <h2 id="soc" className="section-title" style={{ marginTop: 8 }}>OTHER PLATFORMS · INSTAGRAM AND X</h2>
+              <span className="faint small" style={{ lineHeight: 1.45 }}>Short captions made from the YouTube text: no chapters or lyrics, a few hashtags and the way to the full song.
+                Paste the video's YouTube link once it is up, and the X post links straight to it.</span>
+              <YouTubeLink saved={d.youtube} busy={busy} onSave={(link) => act(() => api.saveUpload(slug, { youtube: link }))} />
+              <CopyBlock label="INSTAGRAM CAPTION" text={d.social.instagram} copied={copied === "ig"} onCopy={() => copy("ig", d.social!.instagram)} long lang={d.lang} />
+              <CopyBlock label={`X POST · ${d.social.x_length}/280${d.social.x_length > 280 ? " · TOO LONG, SHORTEN IT" : ""}`} text={d.social.x} copied={copied === "x"} onCopy={() => copy("x", d.social!.x)} lang={d.lang} />
+            </section>
+          )}
         </div>
 
         <aside className={desktop ? "side panel" : "col"} aria-labelledby="chk" style={desktop ? { position: "sticky", top: 24 } : undefined}>
@@ -176,6 +187,20 @@ export function UploadPage({ slug }: { slug: string }) {
       </div>
       {!desktop && <div className="actionbar">{cta}</div>}
     </>
+  );
+}
+
+/** The published video's link: pasted once, used in the X post (Instagram links are not clickable, so it says "link in bio"). */
+function YouTubeLink({ saved, busy, onSave }: { saved: string | null; busy: boolean; onSave: (link: string) => void }) {
+  const [val, setVal] = useState(saved ?? "");
+  useEffect(() => setVal(saved ?? ""), [saved]);   // saved from another device (the phone)
+  const changed = val.trim() !== (saved ?? "");
+  return (
+    <form className="row" style={{ gap: 8, flexWrap: "nowrap" }} onSubmit={(e) => { e.preventDefault(); if (changed) onSave(val.trim()); }}>
+      <input aria-label="YouTube link" className="input" type="url" inputMode="url" placeholder="YouTube link, e.g. https://youtu.be/…" value={val}
+        onChange={(e) => setVal(e.target.value)} style={{ flex: 1, minWidth: 0 }} />
+      <button className="btn" type="submit" disabled={busy || !changed}>{val.trim() || !saved ? "Save" : "Clear"}</button>
+    </form>
   );
 }
 
