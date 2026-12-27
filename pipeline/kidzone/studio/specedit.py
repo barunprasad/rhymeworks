@@ -9,7 +9,7 @@ SEED_STEP = 1000
 
 def _shot_block(text: str, shot: str) -> tuple[int, int]:
     """(start, end) character span of the [[shot]] block whose id is `shot`."""
-    starts = [m.start() for m in re.finditer(r"^\[\[shot\]\]\s*$", text, re.M)] + [len(text)]
+    starts = [m.start() for m in re.finditer(r"^\[\[shot\]\][ \t]*(?:#[^\n]*)?$", text, re.M)] + [len(text)]
     for a, b in zip(starts, starts[1:]):
         if re.search(rf'^id\s*=\s*"{re.escape(shot)}"\s*$', text[a:b], re.M):
             return a, b

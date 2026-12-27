@@ -18,7 +18,7 @@ from .specedit import _shot_block
 
 FIELDS = ("lyric", "scene", "style", "seed", "key", "motion", "feel", "sing", "end", "lines", "frames", "clip_seed")
 ORDER = ("id", "lyric", "seed", "clip_seed", "scene", "style", "sing", "end", "lines", "frames", "feel", "key", "motion")   # for new lines
-SHOT_HDR = re.compile(r"^\[\[shot\]\]\s*$", re.M)
+SHOT_HDR = re.compile(r"^\[\[shot\]\][ \t]*(?:#[^\n]*)?$", re.M)   # a trailing comment is valid TOML
 ID_RE = re.compile(r"^s\d{2,3}[a-z]?$")
 
 

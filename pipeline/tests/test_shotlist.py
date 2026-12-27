@@ -219,3 +219,11 @@ def test_keyframe_redo_reseeds_the_end_key_too(tmp_path):
     assert s0["seed"] != 100 and s0["end"]["seed"] != 1104 and s0["end"]["key"] == "B"
     clip = bump_seed(spec, "s00", "clip_seed", 7)   # a clip redo leaves both keyframes alone
     assert sl.read(spec)["shots"][0]["end"]["seed"] == s0["end"]["seed"] and clip
+
+
+def test_shot_headers_may_carry_a_comment(tmp_path):
+    from kidzone.studio.specedit import bump_seed
+    spec = sl.new_episode(tmp_path / "e", "E", "en", ["one"], 4.8, "gaana-gaadi", "meadow")
+    spec.write_text(spec.read_text().replace("[[shot]]", "[[shot]]   # verse, 0.00–4.80 s"))
+    assert bump_seed(spec, "s00", "clip_seed", 7) == 7 + 1000   # a hand-annotated spec can still be redone
+    assert [s["id"] for s in sl.read(spec)["shots"]] == ["s00"]
