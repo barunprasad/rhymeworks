@@ -18,6 +18,7 @@ import { VoicesPage } from "./pages/Voices";
 import { AnimaticPage } from "./pages/Animatic";
 import { OptionsPage } from "./pages/Options";
 import { DirectorPage } from "./pages/Director";
+import { MusicPage, NewTrackPage, TrackPage } from "./pages/Music";
 
 // Mobile first: phones get a top bar + bottom tabs; from 900 px the sidebar takes over (see styles.css).
 export function App() {
@@ -39,6 +40,13 @@ export function App() {
   } else if (section === "library" && slug === "voices") page = <VoicesPage />;
   else if (section === "library") page = <LibraryPage tab={slug ?? "all"} />;
   else if (section === "queue") page = <QueuePage />;
+  else if (section === "music" && slug === "new") {
+    page = <NewTrackPage />;
+    back = { to: href("music"), label: "Back to music", title: "New song" };
+  } else if (section === "music" && slug) {
+    page = <TrackPage slug={slug} />;
+    back = { to: href("music"), label: "Back to music", title: "Song" };
+  } else if (section === "music") page = <MusicPage />;
   else if (reviewing) {
     page = <ReviewPage slug={slug} stage={stage as "keys" | "clips"} />;
     back = { to: href("episodes", slug), label: "Back to episode", title: `Review ${stage === "keys" ? "keyframes" : "clips"}` };

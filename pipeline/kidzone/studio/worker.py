@@ -20,15 +20,15 @@ from ..core import ROOT
 from .store import Store
 
 LOGS = paths.LOGS
-QUICK = ("director",)   # a one-minute text-model answer you are waiting for: allowed outside work hours
+QUICK = ("director", "music_export")   # a one-minute text-model answer / a CPU-only export you are waiting for: allowed outside work hours
 PHASES = ("keys", "clips", "assemble", "package")      # `kidzone pixar --phase …`
-KINDS = PHASES + ("check", "draft", "upload", "asset", "song", "master", "import", "voice", "options", "director")  # song/master = `kidzone song` takes / mastering; voice = sample  # asset = `kidzone asset <draft>` (4 FLUX options for a new character/prop/scene)
+KINDS = PHASES + ("check", "draft", "upload", "asset", "song", "master", "import", "voice", "options", "director", "music", "music_export")  # music = a track in HOME/music (takes / fix / cover)  # song/master = `kidzone song` takes / mastering; voice = sample  # asset = `kidzone asset <draft>` (4 FLUX options for a new character/prop/scene)
                                                # draft = `kidzone draft` (writer LLM fills empty shot prompts)
                                                        # upload = `kidzone upload` (upload text + thumbnails)
                                                        # check = `kidzone check` (picture auto-check, queued after keys/clips)
 
 
-ACE_KINDS = ("song", "voice")   # jobs that start the ACE-Step server (song takes, voice samples)
+ACE_KINDS = ("song", "voice", "music")   # jobs that may start the ACE-Step server (song takes, voice samples, music takes)
 
 
 from ..stages.song import stop_stale_server  # noqa: E402
@@ -89,6 +89,10 @@ def pending_items(slug: str, kind: str, only: list[str] | None, redo: list[str] 
             return assetmaker.per_round(assetmaker.load(slug))
         except (OSError, ValueError, KeyError):
             return assetmaker.PER_ROUND
+    if kind == "music":   # `slug` is the track
+        return int((args or {}).get("n") or 1)
+    if kind == "music_export":
+        return 2   # master + file
     if kind == "import":
         return 2   # beat + alignment / vocal
     if kind in ("song", "master"):
@@ -122,6 +126,18 @@ def command_for(kind: str, slug: str, args: dict) -> list[str]:
         return [sys.executable, "-m", "kidzone.cli", "asset", slug]
     if kind == "voice":   # library job: `slug` is the voice id(s), comma-separated
         return [sys.executable, "-m", "kidzone.cli", "voice", *slug.split(",")]
+    if kind in ("music", "music_export"):   # `slug` is the track in HOME/music
+        a = args or {}
+        action = "export" if kind == "music_export" else a["action"]
+        cmd = [sys.executable, "-m", "kidzone.cli", "music", slug, action]
+        if action in ("takes", "fix", "cover"):
+            cmd += ["--n", str(a.get("n") or 2)]
+        if action == "takes" and a.get("seconds"):
+            cmd += ["--seconds", str(a["seconds"])]
+        if action == "fix":
+            cmd += ["--take", a["take"], "--start", str(a["start"])] + (["--end", str(a["end"])] if a.get("end") else []) \
+                + (["--words", a["words"]] if a.get("words") else [])
+        return cmd
     spec = str(episode_spec(slug))
     if kind == "options":
         return [sys.executable, "-m", "kidzone.cli", "options", spec, args["shot"], "--n", str(args.get("n") or 4)]

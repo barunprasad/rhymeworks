@@ -74,6 +74,10 @@ One **episode** = one song video, usually 1–3 minutes long:
 
 You upload to YouTube yourself; Rhymeworks never touches your channel.
 
+It also makes **music on its own**, with no film: songs for listening. You write the style and the lyrics, make 60 s
+samples, then full takes. You can redo just one part of a take, pick a square cover, and get a finished lossless FLAC with the
+title, artist, album, lyrics and cover inside, ready for YouTube Music. See **Music** below.
+
 <img src="docs/media/keyframes.jpg" alt="Eight keyframes made with Rhymeworks: children rowing a boat past a temple, a smiling bus driver, children on a flower swing, animals riding a bus, a boy offering a garland at a lamp-lit temple at night, a bus in the hills, children in the waves, and two children waving beside the bus">
 <sub>Keyframes from two episodes: the same characters stay on-model from shot to shot because each one is drawn from its own reference sheet.</sub>
 
@@ -228,6 +232,7 @@ one shot at a time with big Approve / Redo buttons. From 900 px wide you get the
 | **Options** | 4 versions of one keyframe side by side; using one saves its seed and approves it |
 | **Director** | Ask for a change in plain words ("make the ending happier", "add the puppy to the river shots"); it proposes edits, and nothing changes until you press Apply |
 | **Upload pack** | The finished file (original, and optionally with your channel intro), thumbnails, title, description with chapters and lyrics, tags, a checklist for YouTube Studio, and captions for Instagram and X |
+| **Music** | Songs for listening, no film. **The library**: your songs as album tiles you can play, with your artist name and album. **A song**: the style (sent to the singer exactly as written), lyrics, tempo and length; **2 samples (60 s)** or **2 full takes**; every take with a seek bar. **Use this take** picks it. **Fix a part** redoes, say, 4:48 to the end three times and joins each try onto the take, so the rest stays exactly as it was. **Guide new takes** makes new takes follow one you like. **Cover**: 4 square pictures to pick from. **File for your music app**: the picked take, mastered, as lossless FLAC with the title, artist, album, lyrics and cover inside, plus the steps for YouTube Music and an "I uploaded it" mark |
 | **Library** | Every character, prop, place and voice style, where each is used, and "New …" to make more |
 | **Queue** | The GPU queue: reorder, cancel, pause, set working hours, clear history |
 | **Projects** | One per channel. The project card at the top of the sidebar (on a phone, the round picture in the top bar) switches between them or shows all; Home and the episode list follow it, new episodes join it, and **Project settings** sets its name, picture, channel intro clip, languages and the closing line and playlist for uploads. Characters and places are shared by every project |
@@ -292,6 +297,7 @@ flowchart LR
   home --> proj["projects.toml<br/>your channels: name, icon,<br/>languages, upload text"]
   home --> eps["episodes/&lt;slug&gt;/<br/>one folder per video"]
   home --> assets["assets/"]
+  home --> mus["music/&lt;slug&gt;/<br/>songs without a film: track.toml,<br/>lyrics, takes, cover, export"]
   eps --> toml["episode.toml<br/>song timing + one shot per line"]
   eps --> song["song/<br/>takes, master, isolated vocal"]
   eps --> keys["keys/<br/>keyframes, end frames,<br/>options, contact sheet"]
@@ -434,6 +440,9 @@ uv run --project pipeline kidzone pixar <episode> --phase clips --redo s05   # r
 | `kidzone check <episode> --stage keys\|clips [--force]` | The picture auto-check (results in `checks.json`) |
 | `kidzone asset <draft>` | 4 options for a library draft |
 | `kidzone voice <id>` | A 30 s sample of a voice style |
+| `kidzone music <song> takes [--n 2] [--seconds 60]` | Music: takes for a song in `music/<song>` (no `--seconds` = full length) |
+| `kidzone music <song> fix --take take_3.wav --start 288 [--end 300] [--n 3] [--words "…"]` | Redo one part (3–90 s) of a take; each try becomes a new take joined onto it |
+| `kidzone music <song> cover [--n 4]` / `export` | Square cover options; the finished FLAC in `music/<song>/export/` |
 | `kidzone home [--set DIR]`, `kidzone migrate --to DIR` | Show or change the content folder; move content that still lives in the repo out of it |
 | `kidzone studio [--port 8765]` | Just the API (normally started by `npm run studio`) |
 

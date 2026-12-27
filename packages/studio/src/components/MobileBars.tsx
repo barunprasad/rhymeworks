@@ -64,6 +64,7 @@ const icons = {
   episodes: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M10 9l5 3-5 3z" /></>,
   library: <><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></>,
   queue: <path d="M4 6h16M4 12h16M4 18h10" />,
+  music: <><path d="M9 18V5l11-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="17" cy="16" r="3" /></>,
 };
 
 export function TabBar({ section }: { section: string }) {
@@ -71,7 +72,7 @@ export function TabBar({ section }: { section: string }) {
   const { inProject } = useProject();
   const waiting = (eps.data ?? []).filter(inProject).reduce((n, e) => n + (e.keys_to_review ? 1 : 0) + (e.clips_to_review ? 1 : 0), 0);
   const tabs: [keyof typeof icons, string, string][] = [
-    ["home", "Home", href()], ["episodes", "Episodes", href("episodes")], ["library", "Library", href("library", "all")], ["queue", "Queue", href("queue")],
+    ["home", "Home", href()], ["episodes", "Episodes", href("episodes")], ["music", "Music", href("music")], ["library", "Library", href("library", "all")], ["queue", "Queue", href("queue")],
   ];
   const cur = section || "home";
   return (

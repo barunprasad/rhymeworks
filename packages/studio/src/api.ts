@@ -3,7 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 
 export type ReviewStatus = "missing" | "to_review" | "approved" | "redo";
 export type Phase = "keys" | "clips" | "assemble" | "package";
-export type JobKind = Phase | "check" | "draft" | "upload" | "asset" | "song" | "master" | "import" | "voice" | "options" | "director";
+export type JobKind = Phase | "check" | "draft" | "upload" | "asset" | "song" | "master" | "import" | "voice" | "options" | "director" | "music" | "music_export";
 export type JobStatus = "queued" | "running" | "done" | "failed" | "cancelled";
 export type WorkerState = "idle" | "running" | "paused" | "waiting_hours" | "waiting_memory";
 
@@ -31,7 +31,7 @@ export interface Shot {
   cast: string[]; key_prompt: string; motion: string; key: Output; clip: Output; lyric: string | null; feel: string | null; options: number;
 }
 export interface Job {
-  id: number; kind: JobKind; episode: string; args: { only?: string[] | null; redo?: string[] | null; shot?: string; n?: number; ask?: string; shots?: string[] | null; stage?: "keys" | "clips"; force?: boolean }; status: JobStatus;
+  id: number; kind: JobKind; episode: string; args: { only?: string[] | null; redo?: string[] | null; shot?: string; n?: number; ask?: string; shots?: string[] | null; stage?: "keys" | "clips"; force?: boolean; action?: string; seconds?: number; take?: string; start?: number; end?: number | null }; status: JobStatus;
   position: number; progress: number; message: string; log: string; created: number; started: number | null; finished: number | null;
 }
 /** The song goes quiet (silent) or only music plays (outro) well before the film ends: where to end it instead. */
@@ -79,6 +79,26 @@ export interface SongStep {
   slug: string; title: string; lang: string; voice: string | null; bpm: number; key: string | null; line_seconds: number; bars_per_line: number;
   lyrics: string; lines: number; takes: Take[]; chosen: string | null; imported: string | null; master: string | null; vocals: string | null; voices: Voice[]; jobs: Job[];
 }
+/** Music: a song for listening (HOME/music/<slug>), no film. */
+export interface TrackSummary {
+  slug: string; title: string; artist: string; album: string; lang: string; cover: string | null; take: string | null; take_url: string | null;
+  exported: string | null; exported_name: string | null; export_stale: boolean; uploaded: boolean; takes: number; updated: number | null; jobs: Job[];
+}
+export interface MusicTake {
+  name: string; n: number; url: string; kind: "sample" | "full" | "fix"; seconds: number | null; note: string;
+  from: string | null; start: number | null; end: number | null; guide: string | null; strength: number | null;
+}
+export interface TrackDetail extends Omit<TrackSummary, "takes"> {
+  style: string; bpm: number; seconds: number; guide: string | null; guide_strength: number; own_artist: string; own_album: string;
+  lyrics: string; cover_prompt: string; cover_name: string | null; takes: MusicTake[]; covers: { name: string; url: string }[];
+  langs: Record<string, string>; path: string | null;
+}
+export interface MusicList { artist: string; album: string; folder: string; tracks: TrackSummary[] }
+export interface TrackPatch {
+  title?: string; artist?: string; album?: string; lang?: string; style?: string; bpm?: number; seconds?: number; lyrics?: string;
+  guide?: string; guide_strength?: number; take?: string; cover?: string; cover_prompt?: string; uploaded?: boolean; note?: Record<string, string>;
+}
+export interface TrackRun { action: "takes" | "fix" | "cover" | "export"; n?: number; seconds?: number; take?: string; start?: number; end?: number | null; words?: string }
 export interface ExistingSong { path: string; episode: string; name: string; seconds: number; url: string }
 export interface OptionSet { shot: ShotRow; current: { seed: number; url: string | null }; options: { seed: number; url: string }[]; waiting: number; jobs: Job[] }
 export interface DirectorChange { id: string; why: string; fields: Partial<Record<"key" | "motion" | "feel" | "sing" | "scene" | "end" | "lines", unknown>>; before: Record<string, unknown>; image: string | null }
@@ -154,6 +174,12 @@ export const api = {
   askDirector: (slug: string, ask: string, shots?: string[]) => req<Director>("POST", `/api/episodes/${slug}/director`, { ask, shots }),
   applyDirector: (slug: string) => req<Director>("POST", `/api/episodes/${slug}/director/apply`),
   discardDirector: (slug: string) => req<Director>("POST", `/api/episodes/${slug}/director/discard`),
+  music: () => req<MusicList>("GET", "/api/music"),
+  musicSettings: (b: { artist?: string; album?: string }) => req<{ artist: string; album: string }>("PUT", "/api/music/settings", b),
+  newTrack: (b: { title: string; lang: string; style: string; bpm: number; seconds: number; lyrics: string }) => req<TrackSummary>("POST", "/api/music", b),
+  track: (slug: string) => req<TrackDetail>("GET", `/api/music/${slug}`),
+  patchTrack: (slug: string, b: TrackPatch) => req<TrackDetail>("PATCH", `/api/music/${slug}`, b),
+  runTrack: (slug: string, b: TrackRun) => req<Job>("POST", `/api/music/${slug}/run`, b),
   jobs: () => req<Job[]>("GET", "/api/jobs"),
   clearHistory: () => req<{ cleared: number }>("DELETE", "/api/jobs/history"),
   cancel: (id: number) => req<Job>("POST", `/api/jobs/${id}/cancel`),
@@ -220,7 +246,7 @@ export const jobLabel: Record<JobKind, string> = {
   keys: "Keyframes", clips: "Clips", assemble: "Assemble", package: "1080p upload file", check: "Auto-check pictures",
   draft: "Drafting shots", upload: "Upload text + thumbnails", asset: "Drawing options",
   song: "Song takes", master: "Mastering the song", import: "Fitting the song to shots", voice: "Voice samples",
-  options: "Keyframe options", director: "Director",
+  options: "Keyframe options", director: "Director", music: "Music", music_export: "Music file",
 };
 export const workerText: Record<WorkerState, string> = {
   idle: "GPU idle", running: "GPU busy", paused: "Queue paused",

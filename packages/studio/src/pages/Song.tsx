@@ -3,7 +3,7 @@ import { api, useLoad, type SongStep } from "../api";
 import { href } from "../router";
 import { ErrorNote } from "../components/bits";
 import { useIsDesktop } from "../components/MobileBars";
-import { PlayIcon, useAudio } from "../components/useAudio";
+import { PlayIcon, SeekBar, useAudio } from "../components/useAudio";
 import { JobBar } from "./Episode";
 
 const pitchWord = (hz: number | null) => (!hz ? "" : hz >= 330 ? "child-like voice" : hz >= 240 ? "high voice" : "low voice");
@@ -91,7 +91,7 @@ export function SongPage({ slug }: { slug: string }) {
                     <span style={{ fontWeight: 700, fontSize: 15 }}>Take {t.n}{t.name === best && d.takes.length > 1 && <span className="pill go" style={{ marginLeft: 6 }}>Clearest</span>}</span>
                     <span className="small muted">{t.words !== null ? `words ${t.words}%` : "scoring…"}{t.pitch_hz ? ` · ${pitchWord(t.pitch_hz)}` : ""}</span>
                   </div>
-                  <div className="bar" style={{ height: 5 }} aria-hidden="true"><span style={{ width: `${on ? audio.progress * 100 : 0}%` }} /></div>
+                  <SeekBar audio={audio} url={t.url} label={`take ${t.n}`} />
                 </div>
                 <button role="radio" aria-checked={picked} aria-label={`Use take ${t.n}`} onClick={() => setPick(t.name)} className={`btn ${picked ? "btn-soft-go" : ""}`}
                   style={{ flex: "none", minWidth: 68, justifyContent: "center" }}>{picked ? "Picked" : "Use"}</button>

@@ -6,6 +6,8 @@ REST under /api, live events on /api/events (Server-Sent Events), project files 
 """
 
 import asyncio
+import json
+import re
 import tomllib
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -83,6 +85,9 @@ def lan_reset(request: Request):
 app.mount("/files/assets", StaticFiles(directory=ASSETS), name="assets")
 app.mount("/files/episodes", StaticFiles(directory=EPISODES), name="episodes")
 from .. import assetmaker, keyoptions, shotdirector  # noqa: E402
+from .. import music  # noqa: E402
+music.root().mkdir(parents=True, exist_ok=True)
+app.mount("/files/music", StaticFiles(directory=music.root()), name="music")
 assetmaker.DRAFTS.mkdir(parents=True, exist_ok=True)
 app.mount("/files/studio/drafts", StaticFiles(directory=assetmaker.DRAFTS), name="drafts")
 
@@ -829,6 +834,212 @@ def publish(slug: str, req: PublishReq):
     return _summary(spec.parent)
 
 
+# ---------------------------------------------------------------- music: songs for listening (HOME/music, no film)
+
+MUSIC_KINDS = ("music", "music_export")
+
+
+def _track(slug: str) -> dict:
+    try:
+        return music.load(slug)
+    except (FileNotFoundError, ValueError) as e:
+        raise HTTPException(404, str(e))
+
+
+def _music_jobs(slug: str | None = None) -> list[dict]:
+    return [j for j in store.jobs(("queued", "running")) if j["kind"] in MUSIC_KINDS and (slug is None or j["episode"] == slug)]
+
+
+def _track_summary(slug: str, jobs: list[dict] | None = None) -> dict:
+    data = music.load(slug)
+    t, d, s = data["track"], music.track_dir(slug), music.settings()
+    take = d / "takes" / t["take"] if t.get("take") else None
+    exported = d / t["exported"] if t.get("exported") else None
+    return {"slug": slug, "title": t.get("title", slug), "artist": t.get("artist") or s["artist"], "album": t.get("album") or s["album"],
+            "lang": t.get("lang", "en"), "cover": file_url(d / t["cover"]) if t.get("cover") else None,
+            "take": t.get("take"), "take_url": file_url(take) if take else None,
+            "exported": file_url(exported) if exported else None, "exported_name": exported.name if exported and exported.exists() else None,
+            "export_stale": bool(exported and exported.exists() and t.get("exported_take") != t.get("take")),
+            "uploaded": bool(t.get("uploaded")), "takes": len(list((d / "takes").glob("take_*.wav"))),
+            "updated": max(filter(None, [_mtime(d / "track.toml"), _mtime(d / "takes" / "takes.json")]), default=None),
+            "jobs": [j for j in (jobs if jobs is not None else _music_jobs(slug)) if j["episode"] == slug]}
+
+
+@app.get("/api/music")
+def music_list():
+    jobs = _music_jobs()
+    return {**music.settings(), "folder": paths.rel(music.root()), "tracks": [_track_summary(s, jobs) for s in music.tracks()]}
+
+
+class MusicSettingsReq(BaseModel):
+    artist: str | None = None
+    album: str | None = None
+
+
+@app.put("/api/music/settings")
+def music_settings(req: MusicSettingsReq):
+    s = music.save_settings(artist=req.artist, album=req.album)
+    events.publish("music")
+    return s
+
+
+class NewTrack(BaseModel):
+    title: str
+    lang: str = "en"
+    style: str = ""
+    bpm: int = 120
+    seconds: int = 240
+    lyrics: str = ""
+
+
+@app.post("/api/music")
+def music_create(req: NewTrack):
+    if not 50 <= req.bpm <= 200 or not 30 <= req.seconds <= 420:
+        raise HTTPException(400, "tempo 50–200 bpm, length 30 s to 7 min")
+    try:
+        slug = music.create(req.title, req.lang, req.style, req.bpm, req.seconds, req.lyrics)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    events.publish("music", episode=slug)
+    return _track_summary(slug)
+
+
+@app.get("/api/music/{slug}")
+def music_track(slug: str):
+    data = _track(slug)
+    t, d = data["track"], music.track_dir(slug)
+    meta = {r["name"]: r for r in music.takes_meta(slug)}
+    takes = []
+    for p in sorted((d / "takes").glob("take_*.wav"), key=lambda p: int(p.stem.split("_")[-1])):
+        r = meta.get(p.name, {})
+        takes.append({"name": p.name, "n": int(p.stem.split("_")[-1]), "url": file_url(p), "kind": r.get("kind", "full"),
+                      "seconds": r.get("seconds"), "note": r.get("note", ""), "from": r.get("from"), "start": r.get("start"),
+                      "end": r.get("end"), "guide": r.get("guide"), "strength": r.get("strength")})
+    covers = [{"name": f"cover/{p.name}", "url": file_url(p)} for p in sorted((d / "cover").glob("cand_*.png"), key=lambda p: p.stat().st_mtime)] \
+        if (d / "cover").exists() else []
+    return {**_track_summary(slug), "style": t.get("style", ""), "bpm": t.get("bpm", 120), "seconds": t.get("seconds", 240),
+            "guide": t.get("guide"), "guide_strength": t.get("guide_strength", 0.5), "own_artist": t.get("artist", ""),
+            "own_album": t.get("album", ""), "lyrics": music.lyrics(slug), "cover_prompt": data["cover"].get("prompt", ""),
+            "cover_name": t.get("cover"), "takes": takes, "covers": covers, "langs": music.LANGS,
+            "path": paths.rel(d / t["exported"]) if t.get("exported") else None}
+
+
+class TrackPatch(BaseModel):
+    title: str | None = None
+    artist: str | None = None
+    album: str | None = None
+    lang: str | None = None
+    style: str | None = None
+    bpm: int | None = None
+    seconds: int | None = None
+    lyrics: str | None = None
+    guide: str | None = None          # "" clears it
+    guide_strength: float | None = None
+    take: str | None = None
+    cover: str | None = None
+    cover_prompt: str | None = None
+    uploaded: bool | None = None
+    note: dict[str, str] | None = None   # {take name: note}
+
+
+@app.patch("/api/music/{slug}")
+def music_patch(slug: str, req: TrackPatch):
+    _track(slug)
+    d = music.track_dir(slug)
+    track: dict = {}
+    if req.title is not None:
+        if not req.title.strip():
+            raise HTTPException(400, "the title can't be empty")
+        track["title"] = req.title.strip()
+    for k in ("artist", "album", "style"):
+        if getattr(req, k) is not None:
+            track[k] = getattr(req, k).strip() or None
+    if req.lang is not None:
+        if req.lang not in music.LANGS:
+            raise HTTPException(400, "unknown language")
+        track["lang"] = req.lang
+    if req.bpm is not None:
+        if not 50 <= req.bpm <= 200:
+            raise HTTPException(400, "tempo must be 50–200 bpm")
+        track["bpm"] = req.bpm
+    if req.seconds is not None:
+        if not 30 <= req.seconds <= 420:
+            raise HTTPException(400, "length must be 30 s to 7 min")
+        track["seconds"] = req.seconds
+    for k, folder in (("guide", "takes"), ("take", "takes"), ("cover", "cover")):
+        v = getattr(req, k)
+        if v is None:
+            continue
+        if v == "" and k == "guide":
+            track["guide"] = None
+            continue
+        name = v.split("/")[-1]
+        if not re.fullmatch(r"[\w.-]+", name) or not (d / folder / name).exists():
+            raise HTTPException(400, f"no {k} {v}")
+        track[k] = f"takes/{name}" if k == "guide" else name if k == "take" else f"cover/{name}"
+    if req.guide_strength is not None:
+        if not 0.1 <= req.guide_strength <= 1:
+            raise HTTPException(400, "guide strength must be 0.1–1")
+        track["guide_strength"] = round(req.guide_strength, 2)
+    if req.uploaded is not None:
+        track["uploaded"] = req.uploaded
+    music.update(slug, track, {"prompt": req.cover_prompt.strip()} if req.cover_prompt is not None else None)
+    if req.lyrics is not None:
+        music.save_lyrics(slug, req.lyrics)
+    if req.note:
+        rows = music.takes_meta(slug)
+        for r in rows:
+            if r["name"] in req.note:
+                r["note"] = req.note[r["name"]][:200]
+        known = {r["name"] for r in rows}
+        rows += [{"name": n, "n": int(re.sub(r"\D", "", n) or 0), "note": v[:200]} for n, v in req.note.items()
+                 if n not in known and (d / "takes" / n).exists()]
+        (d / "takes" / "takes.json").write_text(json.dumps(rows, ensure_ascii=False, indent=1))
+    events.publish("music", episode=slug)
+    return music_track(slug)
+
+
+class TrackRun(BaseModel):
+    action: str                    # takes | fix | cover | export
+    n: int | None = None
+    seconds: float | None = None   # takes: e.g. 60 for samples (default: the full length)
+    take: str | None = None        # fix
+    start: float | None = None
+    end: float | None = None
+    words: str | None = None
+
+
+@app.post("/api/music/{slug}/run")
+def music_run(slug: str, req: TrackRun):
+    data = _track(slug)
+    t, d = data["track"], music.track_dir(slug)
+    if req.action == "export":
+        if not t.get("take"):
+            raise HTTPException(400, "pick a take first")
+        return _queue("music_export", slug, {})
+    if req.action not in ("takes", "fix", "cover"):
+        raise HTTPException(400, "action must be takes, fix, cover or export")
+    args: dict = {"action": req.action, "n": max(1, min(6, req.n or (4 if req.action == "cover" else 2)))}
+    if req.action == "takes":
+        if not t.get("style"):
+            raise HTTPException(400, "write the style first")
+        if req.seconds:
+            args["seconds"] = max(20, min(420, float(req.seconds)))
+    if req.action == "cover" and not data["cover"].get("prompt"):
+        raise HTTPException(400, "describe the cover picture first")
+    if req.action == "fix":
+        if not req.take or not re.fullmatch(r"take_\d+\.wav", req.take) or not (d / "takes" / req.take).exists():
+            raise HTTPException(400, "pick a take to fix")
+        if req.start is None or req.start < 2:
+            raise HTTPException(400, "the part must start after 0:02")
+        length = music._duration(d / "takes" / req.take)
+        if not 3 <= min(req.end or length, length) - req.start <= 90:
+            raise HTTPException(400, f"the part must be 3 to 90 seconds long (the take is {int(length // 60)}:{int(length % 60):02d})")
+        args |= {"take": req.take, "start": round(req.start, 2), "end": round(req.end, 2) if req.end else None,
+                 "words": (req.words or "").strip() or None}
+    return _queue("music", slug, args)
+
+
 # ---------------------------------------------------------------- keyframe options (pick 1 of N)
 
 def _queue(kind: str, episode: str, args: dict) -> dict:
@@ -941,7 +1152,7 @@ class RunReq(BaseModel):
 
 @app.post("/api/episodes/{slug}/run")
 def run(slug: str, req: RunReq):
-    if req.phase not in KINDS or req.phase in ("options", "director"):
+    if req.phase not in KINDS or req.phase in ("options", "director", "music", "music_export"):
         raise HTTPException(400, f"phase must be one of {KINDS} (options/director have their own endpoints)")
     spec = _spec(slug)
     if req.phase == "clips" and tomllib.loads(spec.read_text())["episode"].get("kind") == "stills":

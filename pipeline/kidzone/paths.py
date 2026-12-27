@@ -94,7 +94,7 @@ def rel(p: Path) -> str:
 
 # ---------------------------------------------------------------- set up / move the content folder
 
-CONTENT = ["episodes", "assets", "library", "briefs"]   # what `kidzone migrate` moves out of the repo
+CONTENT = ["episodes", "assets", "library", "briefs", "music"]   # what `kidzone migrate` moves out of the repo
 
 
 def ensure_home(home: Path | None = None) -> Path:

@@ -107,6 +107,15 @@ def main() -> None:
     sg.add_argument("--n", type=int, default=4)
     sg.add_argument("--master", metavar="TAKE")
     sg.add_argument("--import", dest="import_", metavar="AUDIO", help="use an existing mastered song (shots rebuilt on its bar grid)")
+    mu = sub.add_parser("music", help="music track (HOME/music/<slug>): takes, fix a part, cover options, export for YouTube Music")
+    mu.add_argument("slug")
+    mu.add_argument("action", choices=["takes", "fix", "cover", "export"])
+    mu.add_argument("--n", type=int, default=2)
+    mu.add_argument("--seconds", type=float, help="takes: length (default: the track's full length)")
+    mu.add_argument("--take", help="fix: the take to fix")
+    mu.add_argument("--start", type=float, help="fix: start of the part, seconds")
+    mu.add_argument("--end", type=float, help="fix: end of the part (default: the end of the song)")
+    mu.add_argument("--words", help="fix: lyrics for just this part (default: the whole song's lyrics)")
     vo = sub.add_parser("voice", help="make a sample of a voice style")
     vo.add_argument("voice", nargs="+")
     op = sub.add_parser("options", help="draw N versions of one shot's keyframe (keys/options/<shot>/)")
@@ -153,6 +162,9 @@ def main() -> None:
     elif args.cmd == "song":
         from . import songmaker
         songmaker.main(args)
+    elif args.cmd == "music":
+        from . import music
+        music.main(args)
     elif args.cmd == "voice":
         from . import songmaker
         songmaker.voice_main(args)

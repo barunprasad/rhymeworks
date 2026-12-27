@@ -30,7 +30,8 @@ export function QueuePage() {
           <>
             <div className="muted small">{running.message} · started {ago(running.started)}{running.args.only ? ` · shots ${running.args.only.join(", ")}` : ""}</div>
             <div className="bar" style={{ height: 10 }}><span style={{ width: `${Math.max(2, running.progress * 100)}%` }} /></div>
-            <div className="row"><a className="btn" href={href("episodes", running.episode)}>Open episode</a><button className="btn" onClick={() => act(() => api.cancel(running.id))}>Cancel this job</button></div>
+            <div className="row">{running.kind === "music" || running.kind === "music_export" ? <a className="btn" href={href("music", running.episode)}>Open song</a>
+              : <a className="btn" href={href("episodes", running.episode)}>Open episode</a>}<button className="btn" onClick={() => act(() => api.cancel(running.id))}>Cancel this job</button></div>
           </>
         ) : <div className="muted small">{s?.worker === "waiting_hours" ? `Queued jobs will start at ${s.work_hours.split("-")[0]}.` : queued.length ? "Starting the next job…" : "The GPU is free."}</div>}
       </section>

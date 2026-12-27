@@ -70,7 +70,13 @@ at review gates; everything else is automated.
   (`kidzone song`: ACE takes + Whisper scores → Spleeter vocal + polish −14 LUFS + first sung line on a shot boundary;
   import = reuse a mastered song, beat fit over all downbeats (`fit_bar`, never one median beat gap) + Whisper line
   alignment → shots rebuilt on its bar grid), `voice` (30 s sample), `upload` (upload text with LLM title, intro and
-  tags + exact chapters and lyrics; thumbnails lettered with `text.swift`), `asset` (4 FLUX options for a library draft).
+  tags + exact chapters and lyrics; thumbnails lettered with `text.swift`), `asset` (4 FLUX options for a library draft), `music`
+  (`kidzone music <slug> takes|fix|cover`: a track in `HOME/music/<slug>`, songs without a film; the episode column holds the
+  track) and `music_export` (mastered 24-bit FLAC with tags and cover: lossless because YouTube Music re-encodes uploads; CPU only, so it may run outside work hours).
+- **Music** (`kidzone/music.py`, studio `#/music`): `track.toml` + `lyrics.txt` + `takes/take_N.wav` (+ `takes.json`: how
+  each was made). The style goes to ACE exactly as written (`use_cot_caption` off: the LM's caption rewrite dropped "female").
+  A guide take = reference audio. "Fix a part" = ACE repaint of start..end, joined onto the original with 1 s crossfades,
+  so everything outside the part is sample-identical. The artist and album default to `HOME/music/music.toml`.
 - **Auto-check** (`kidzone/checks.py`): hints, never decisions. Movement is computed in the API for every clip (pure
   Python on 64×36 grey frames, cached by mtime; frozen = mean frame step < 1.5). The picture check asks the writer model
   (vision) to count each expected character (registry `[cast]` of the shot's keys; props aren't counted) plus extras and
