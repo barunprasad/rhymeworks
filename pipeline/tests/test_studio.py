@@ -5,7 +5,7 @@ import time
 
 from kidzone.studio import review
 from kidzone.studio.store import Store
-from kidzone.studio.worker import in_work_hours
+from kidzone.studio.worker import in_work_hours, out_of_hours
 
 
 def test_queue_order_move_and_settings(tmp_path):
@@ -56,3 +56,12 @@ def test_bump_seed_keeps_format(tmp_path):
     assert p.read_text().startswith("# top comment")
     bump_seed(p, "s00", "seed", 7)
     assert "seed = 1400   # keep me" in p.read_text()
+
+
+def test_long_jobs_stop_at_end_of_work_hours():
+    at = lambda h, m=0: dt.datetime(2026, 12, 26, h, m)
+    s = {"daytime_only": True, "work_hours": "09:00-23:30"}
+    assert out_of_hours("clips", s, at(23, 31)) and out_of_hours("keys", s, at(2))
+    assert not out_of_hours("clips", s, at(23, 29))
+    assert not out_of_hours("upload", s, at(23, 45))            # only resumable picture/clip jobs are stopped
+    assert not out_of_hours("clips", {**s, "daytime_only": False}, at(2))

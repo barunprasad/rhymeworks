@@ -59,7 +59,8 @@ at review gates; everything else is automated.
 - **Backend** `pipeline/kidzone/studio/`: FastAPI REST + one SSE stream `/api/events`; SQLite job queue
   (`STATE/studio.db`); the worker runs ONE GPU job at a time as a `kidzone …` subprocess (`worker.command_for`) and
   honours the settings paused / daytime_only (work hours, default 09:00–23:30) / yield_to_ollama. Quick jobs (Director)
-  may run outside work hours.
+  may run outside work hours. A keys or clips job still running when work hours end stops at the next picture/clip
+  (`worker.out_of_hours`) and goes back to the front of the queue; finished outputs are kept, so it resumes next morning.
 - **Job kinds**: keys / clips / assemble / package (`kidzone pixar`; package makes `upload/<stem>_1080p.mp4` and, with
   `--intro`, `<stem>_intro_1080p.mp4` from the project's `intro` clip; each only when older than its sources), `check`
   (`kidzone check <toml> --stage keys|clips`: the picture auto-check, queued by the worker after every successful keys/clips

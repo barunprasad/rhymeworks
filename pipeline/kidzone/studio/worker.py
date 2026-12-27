@@ -28,6 +28,7 @@ KINDS = PHASES + ("check", "draft", "upload", "asset", "song", "master", "import
                                                        # check = `kidzone check` (picture auto-check, queued after keys/clips)
 
 
+RESUMABLE = ("keys", "clips")   # the engine skips finished pictures/clips, so a job stopped between two items resumes later
 ACE_KINDS = ("song", "voice", "music")   # jobs that may start the ACE-Step server (song takes, voice samples, music takes)
 
 
@@ -68,6 +69,12 @@ def in_work_hours(spec: str, now: dt.datetime | None = None) -> bool:
     start, end = (dt.time.fromisoformat(x) for x in spec.split("-"))
     t = (now or dt.datetime.now()).time()
     return start <= t < end if start <= end else (t >= start or t < end)
+
+
+def out_of_hours(kind: str, settings: dict, now: dt.datetime | None = None) -> bool:
+    """A long keys/clips job running past the end of work hours stops at the next item and waits in the queue (work hours
+    used to gate only the start of a job, so one 60-clip job ran all night)."""
+    return kind in RESUMABLE and bool(settings.get("daytime_only")) and not in_work_hours(settings["work_hours"], now)
 
 
 def ollama_busy() -> bool:
@@ -248,7 +255,7 @@ class Worker(threading.Thread):
         self._set_state("running")
         self.store.update_job(jid, status="running", started=time.time(), progress=0, log=str(log), message="starting")
         self.events.publish("job", job=self.store.job(jid))
-        started_items = 0
+        started_items, night = 0, False
         with open(log, "w") as lf:
             self.proc = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
                                          env={**os.environ, "PYTHONUNBUFFERED": "1"}, start_new_session=True)
@@ -257,6 +264,13 @@ class Worker(threading.Thread):
                 lf.flush()
                 line = line.strip()
                 if line.startswith(("key ", "clip ", "check ")):          # engine starts the next keyframe / clip
+                    if out_of_hours(kind, self.store.settings()):   # stop before the next item: the finished ones stay
+                        night = True
+                        try:
+                            os.killpg(self.proc.pid, signal.SIGTERM)
+                        except ProcessLookupError:
+                            pass
+                        break
                     if started_items:                            # …so the previous one is ready
                         self.events.publish("output", episode=slug, kind=kind)
                     started_items += 1
@@ -268,6 +282,13 @@ class Worker(threading.Thread):
         if kind in ACE_KINDS:   # backstop: never leave the song engine (~20 GB) running after a song job
             stop_stale_server()
         if self.store.job(jid)["status"] == "cancelled":
+            return
+        if night:   # back to the front of the queue; the worker starts it again when work hours begin
+            first = min((j["position"] for j in self.store.jobs(("queued",))), default=1)
+            self.store.update_job(jid, status="queued", position=first - 1,
+                                  message=f"paused at the end of work hours ({self.store.settings()['work_hours']}); resumes then")
+            self.events.publish("job", job=self.store.job(jid))
+            self.events.publish("output", episode=slug, kind=kind)
             return
         ok = rc == 0
         tail = "" if ok else (log.read_text()[-400:] or f"exit code {rc}")
